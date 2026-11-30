@@ -192,8 +192,15 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
         :aria-expanded="section.open"
         @click="toggleFolder(section)"
       >
-        <span class="folder-caret" :class="{ 'is-open': section.open }" aria-hidden="true">›</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
+        <svg
+          class="folder-caret"
+          :class="{ 'is-open': section.open }"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="m6 4 4 4-4 4" />
+        </svg>
+        <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3.5 6.5h6l2 2h9v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.5Z" />
         </svg>
         <strong>{{ section.folder }}/</strong>
@@ -214,9 +221,10 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
             :disabled="!row.capability.ready"
             @click="toggleCapability(section.type, row)"
           >
-            <span class="capability-caret" aria-hidden="true">{{
-              row.capability.ready ? '›' : '•'
-            }}</span>
+            <svg class="capability-caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path v-if="row.capability.ready" d="m6 4 4 4-4 4" />
+              <circle v-else cx="8" cy="8" r="1.5" fill="currentColor" stroke="none" />
+            </svg>
             <img class="capability-icon" :src="section.iconSrc" :alt="section.label" />
             <span class="capability-type-tag" :class="`capability-type-tag--${section.type}`">
               {{ section.label }}
@@ -246,8 +254,10 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
                   :aria-expanded="file.open"
                   @click="toggleFile(row, file)"
                 >
-                  <span class="file-caret" aria-hidden="true">›</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <svg class="file-caret" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m6 4 4 4-4 4" />
+                  </svg>
+                  <svg class="file-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M6 3.5h8l4 4V20H6V3.5Z" />
                     <path d="M14 3.5v4h4" />
                   </svg>
@@ -335,17 +345,24 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
 .folder-caret,
 .capability-caret,
 .file-caret {
-  display: inline-grid;
+  display: block;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
-  place-items: center;
+  align-self: center;
   color: #98a2b3;
-  line-height: 1;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
   transition: transform 0.16s ease;
 }
 
-.folder-caret {
+.folder-caret,
+.file-caret {
   width: 12px;
-  font-size: 16px;
+  height: 12px;
 }
 
 .folder-caret.is-open,
@@ -354,7 +371,7 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
   transform: rotate(90deg);
 }
 
-.folder-heading svg {
+.folder-icon {
   width: 18px;
   height: 18px;
   fill: #f5b526;
@@ -420,11 +437,6 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
 .capability-row.is-disabled {
   cursor: default;
   opacity: 0.62;
-}
-
-.capability-caret {
-  width: 14px;
-  font-size: 17px;
 }
 
 .capability-icon {
@@ -535,12 +547,7 @@ async function toggleFile(row: CapabilityRow, file: FileRow): Promise<void> {
   color: #17233d;
 }
 
-.file-caret {
-  width: 12px;
-  font-size: 15px;
-}
-
-.file-row svg {
+.file-icon {
   width: 14px;
   height: 14px;
   fill: #eef2ff;
