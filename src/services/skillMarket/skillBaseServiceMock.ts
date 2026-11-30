@@ -1040,6 +1040,13 @@ const MOCK_ORGS: MockOrganization[] = [
     enabled: true,
   },
   { id: 6, orgName: 'DevOps组', orgCode: 'ORG-DEVOPS-006', admins: 'devops_admin', enabled: true },
+  {
+    id: 7,
+    orgName: '数据工程组',
+    orgCode: 'ORG-DATA-007',
+    admins: 'data_admin_a,data_admin_b',
+    enabled: false,
+  },
 ];
 
 const CATEGORY_BY_GROUP: Record<string, string> = {

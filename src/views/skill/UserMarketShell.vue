@@ -183,7 +183,7 @@ const orgForm = ref({
   orgName: '',
   orgCode: '',
   admins: '',
-  enabled: 1,
+  enabled: true,
 });
 
 const approvalSubTab = ref<'pending' | 'done'>('pending');
@@ -1184,11 +1184,7 @@ onMounted(async () => {
   } finally {
     expertCheckLoaded.value = true;
   }
-  if (transportIsHttp) {
-    await loadAdminOrganizations();
-    // await startOverviewRemoteFetch();
-    // await loadOpsDashboardOverview();
-  }
+  await loadAdminOrganizations();
   document.addEventListener('mousedown', onOverviewDimensionDocDown);
   document.addEventListener('keydown', onOverviewDimensionKeydown);
   window.addEventListener('resize', scheduleOverviewDimensionOverflowCheck);
@@ -1612,10 +1608,11 @@ async function loadAdminOrganizations(): Promise<void> {
   orgListLoading.value = true;
   try {
     const r = await skillBaseService.queryOrganizationList({ userId: userId.value });
-    // const r = await marketClient.fetchOrganizations();
     if (r.meta.success && Array.isArray(r.data)) {
-      adminOrganizations.value = r.data;
-      // orgCount.value = r.data.length;
+      adminOrganizations.value = r.data.map((org: OrganizationDto) => ({
+        ...org,
+        enabled: Number(org.enabled),
+      }));
     }
   } finally {
     orgListLoading.value = false;
@@ -2246,7 +2243,7 @@ function openOrgCreateModal(): void {
     orgName: '',
     orgCode: '',
     admins: '',
-    enabled: 1,
+    enabled: true,
   };
   orgModalOpen.value = true;
 }
@@ -2258,7 +2255,7 @@ function openOrgEditModal(org: OrganizationDto): void {
     orgName: org.orgName,
     orgCode: org.orgCode,
     admins: org.admins,
-    enabled: org.enabled,
+    enabled: org.enabled === 1,
   };
   orgModalOpen.value = true;
 }
@@ -3950,6 +3947,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           我的发布
         </button>
         <button
+          v-if="false"
           type="button"
           class="sub-tab"
           :class="{ on: innerTab === 'ops' }"
@@ -5024,7 +5022,9 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           <h2 class="panel-title" style="font-size: 42px">组织管理</h2>
           <p class="all-desc">配置组织名称、组织 ID 与维护人员。</p>
         </div>
-        <button type="button" class="btn primary" @click="openOrgCreateModal">新建组织</button>
+        <button v-if="false" type="button" class="btn primary" @click="openOrgCreateModal">
+          新建组织
+        </button>
       </header>
       <div class="admin-panel-body">
         <div class="summary-strip admin-summary" role="group" aria-label="组织摘要">
@@ -5044,7 +5044,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                 <th>组织 ID</th>
                 <th>组织管理员</th>
                 <th>状态</th>
-                <th>操作</th>
+                <th v-if="false">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -5059,14 +5059,14 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                     org.enabled === 1 ? '启用' : '停用'
                   }}</span>
                 </td>
-                <td>
+                <td v-if="false">
                   <button type="button" class="btn outline sm" @click="openOrgEditModal(org)">
                     配置
                   </button>
                 </td>
               </tr>
               <tr v-if="adminOrganizations.length === 0">
-                <td colspan="5" class="empty-row">暂无组织数据</td>
+                <td colspan="4" class="empty-row">暂无组织数据</td>
               </tr>
             </tbody>
           </table>
