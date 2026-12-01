@@ -1031,6 +1031,8 @@ const overviewIframeSrc = computed(() => {
 
 // 热榜 iframe 链接固定不变，由环境变量提供
 const hotIframeSrc = import.meta.env.VITE_HOT_SKILL_IFRAME_SRC || '';
+const opsIframeSrc = import.meta.env.VITE_OPS_IFRAME_SRC || 'about:blank';
+const showLegacyOpsDashboard = false;
 
 // userId 和部门树都由父页面通过 Skill_Square_Init 注入。
 function waitUserIdAndDepartmentList(timeout = 8000): Promise<void> {
@@ -1570,14 +1572,7 @@ function goTab(tab: UserInnerTab, replace = false): void {
   } else {
     void router.push(target);
   }
-  // 通知父页面
-  window.parent.postMessage(
-    {
-      type: 'CHILD_TAB_CHANGE',
-      tab,
-    },
-    webfrondUrl,
-  );
+  notifyParentRouteChange({ type: 'CHILD_TAB_CHANGE', tab });
 }
 
 function normalizeSyncRecord(raw: unknown): SyncApplicationListItemDto {
@@ -2195,7 +2190,8 @@ watch(
         myReleaseEl.addEventListener('scroll', debounceMyReleaseScroll);
       }
     }
-    if (tab === 'ops') {
+    if (tab === 'ops' && showLegacyOpsDashboard) {
+      await nextTick();
       selectedDeptIndex.value = 0;
       await loadOpsDashboardOverview();
     }
@@ -3898,6 +3894,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
     :class="{
       'is-hot-tab': innerTab === 'hot',
       'is-overview-tab': innerTab === 'overview',
+      'is-ops-embed-tab': innerTab === 'ops' && !showLegacyOpsDashboard,
       'is-topbar-glass': topbarGlass,
     }"
   >
@@ -3947,7 +3944,16 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           我的发布
         </button>
         <button
-          v-if="false"
+          v-if="!showLegacyOpsDashboard"
+          type="button"
+          class="sub-tab"
+          :class="{ on: innerTab === 'ops' }"
+          @click="goTab('ops')"
+        >
+          运营管理
+        </button>
+        <button
+          v-if="showLegacyOpsDashboard"
           type="button"
           class="sub-tab"
           :class="{ on: innerTab === 'ops' }"
@@ -5208,7 +5214,15 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
       </div>
     </div>
 
-    <div v-else-if="innerTab === 'ops'" class="panel tab-panel ops">
+    <iframe
+      v-else-if="innerTab === 'ops' && !showLegacyOpsDashboard"
+      class="ops-embed-frame"
+      :src="opsIframeSrc"
+      title="运营管理"
+      allow="fullscreen"
+    />
+
+    <div v-else-if="innerTab === 'ops' && showLegacyOpsDashboard" class="panel tab-panel ops">
       <header class="ops-title management-panel-head">
         <div>
           <h2 style="font-size: 42px">运营管理</h2>
