@@ -24,6 +24,7 @@ export interface HarnessWorkflowListRow {
   targetOrgName?: string | null;
   latestPublishTime?: string | null;
   latestVersion?: string | null;
+  tags: string[];
 }
 
 export interface HarnessWorkflowListPage {
