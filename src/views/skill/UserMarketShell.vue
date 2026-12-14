@@ -1606,7 +1606,7 @@ async function loadSyncApplicationRows(): Promise<void> {
   }
 }
 
-const loadHotSkillNums = async = () => {
+const loadHotSkillNums = async () => {
   await skillBaseService.getHotSkillNums().then((res: any) => {
     if (res.meta.success && res.data) {
       Object.keys(res.data).map((key) => {
@@ -2567,7 +2567,7 @@ async function onDownload(id: string, version?: string): Promise<void> {
     }
     const response = await skillBaseService.downloadSkillStream(id, params);
     const blob = (response && (response as any).data) || response;
-    if(!(blob instanceof Blob)) {
+    if (!(blob instanceof Blob)) {
       throw new Error('下载失败');
     }
     const url = URL.createObjectURL(blob);
@@ -2581,7 +2581,7 @@ async function onDownload(id: string, version?: string): Promise<void> {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
 
     let index = newSkills.value.findIndex((item) => skillKey(item) === id);
-    if(index >= 0) {
+    if (index >= 0) {
       newSkills.value[index].downloads += 1;
     }
   } catch (e) {
@@ -2837,7 +2837,7 @@ async function onDownloadAiEvolution(id: string): Promise<void> {
   try {
     const response = await skillBaseService.downloadSkillDraft(id, { userId: userId.value });
     const blob = (response && (response as any).data) || response;
-    if(!(blob instanceof Blob)) {
+    if (!(blob instanceof Blob)) {
       throw new Error('下载失败');
     }
     const url = URL.createObjectURL(blob);
