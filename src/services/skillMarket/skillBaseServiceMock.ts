@@ -1,5 +1,5 @@
 import PizZip from 'pizzip';
-import { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from 'axios';
+import type { AxiosRequestConfig } from 'axios';
 import type { Skill, SkillVersionEntry } from '../../types/skill';
 import type { SkillEvaluationDetailDto } from './apiTypes';
 import { buildOpsDashboardBundle, parseDeptNamePath } from '../../utils/opsExcelImport';
@@ -2573,34 +2573,20 @@ function createSkillFromBody(body: Record<string, unknown>): MockSkillRecord {
   return { ...record };
 }
 
-function createSkillZip(name: string, description: string, markdown: string): Blob {
+function createZipUrl(skill: MockSkillRecord): string {
   const zip = new PizZip();
-  zip.file('SKILL.md', markdown);
-  zip.file('README.md', `# ${name}\n\n${description}\n`);
-  zip.folder('scripts')?.file('main.py', `print("hello from ${name}")\n`);
-  return zip.generate({ type: 'blob', mimeType: 'application/zip' });
-}
-
-function mockZipResponse(data: Blob, config: AxiosRequestConfig): AxiosResponse<Blob> {
-  return {
-    data,
-    status: 200,
-    statusText: 'OK',
-    headers: { 'content-type': data.type },
-    config: { ...config, headers: new AxiosHeaders() },
-  };
-}
-
-function failSkillDownload(message: string, isStream: boolean): MockEnvelope<string> {
-  if (isStream) throw new Error(message);
-  return fail(message, '');
+  zip.file('SKILL.md', skill.skillMdContent || makeSkillMd(skill));
+  zip.file('README.md', `# ${skill.name}\n\n${skill.description ?? ''}\n`);
+  zip.folder('scripts')?.file('main.py', `print("hello from ${skill.name}")\n`);
+  const blob = zip.generate({ type: 'blob', mimeType: 'application/zip' });
+  return URL.createObjectURL(blob);
 }
 
 function handleSkillRequest(
   method: string,
   path: string,
   config: AxiosRequestConfig,
-): MockEnvelope<unknown> | AxiosResponse<Blob> | null {
+): MockEnvelope<unknown> | null {
   const params = readParams(config);
   if (method === 'get' && (path === '/business-dimensions' || path === '/categories')) {
     const data = getMockBusinessDimensions();
@@ -3275,34 +3261,26 @@ function handleSkillRequest(
     return ok({ ok: true });
   }
 
-  const streamDownload = method === 'get';
-  const downloadMatch = streamDownload
-    ? /^\/([^/]+)\/download\/stream$/.exec(path)
-    : method === 'post' && /^\/([^/]+)\/download$/.exec(path);
-  if (downloadMatch && downloadMatch[1]) {
-    const skillId = streamDownload ? decodeURIComponent(downloadMatch[1]) : downloadMatch[1];
-    const skill = findSkill(skillId);
+  const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
+  if (method === 'post' && downloadMatch?.[1]) {
+    const skill = findSkill(downloadMatch[1]);
     if (!skill) {
-      return failSkillDownload('Skill 不存在', streamDownload);
+      return fail('Skill 不存在', '');
     }
     const reqVersion = String(params.version ?? '').trim();
     if (reqVersion) {
       const v = (skill.versions ?? []).find((x) => x.version === reqVersion);
       if (!v) {
-        return failSkillDownload('指定版本不存在', streamDownload);
+        return fail('指定版本不存在', '');
       }
       if (v.unpublished) {
-        return failSkillDownload('该版本已下架，无法下载', streamDownload);
+        return fail('该版本已下架，无法下载', '');
       }
     }
-    const zip = createSkillZip(
-      skill.name ?? skillId,
-      skill.description ?? '',
-      skill.skillMdContent || makeSkillMd(skill),
-    );
+    const url = createZipUrl(skill);
     skill.downloads = (skill.downloads ?? 0) + 1;
     skill.download_count = (skill.download_count ?? 0) + 1;
-    return streamDownload ? mockZipResponse(zip, config) : ok(URL.createObjectURL(zip));
+    return ok(url);
   }
 
   const statsMatch = /^\/([^/]+)\/download-stats$/.exec(path);
@@ -4034,7 +4012,7 @@ function handleSkillDraftRequest(
   method: string,
   path: string,
   config: AxiosRequestConfig,
-): MockEnvelope<unknown> | AxiosResponse<Blob> | null {
+): MockEnvelope<unknown> | null {
   const params = readParams(config);
 
   // 列表（前端展示用）
@@ -4108,13 +4086,16 @@ function handleSkillDraftRequest(
 
   const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
   if (method === 'post' && downloadMatch?.[1]) {
-    const draft = findSkillDraft(decodeURIComponent(downloadMatch[1]));
+    const draft = findSkillDraft(downloadMatch[1]);
     if (!draft) {
-      throw new Error('草稿不存在');
+      return fail('草稿不存在', null);
     }
-    const zip = createSkillZip(draft.skillName, draft.description, draft.skillMdContent);
     draft.downloadCount += 1;
-    return mockZipResponse(zip, config);
+    return ok(
+      `https://mock.s3.file.url?fileName=${encodeURIComponent(
+        `${draft.skillName}.zip`,
+      )}&fileDir=${encodeURIComponent(draft.archiveData)}`,
+    );
   }
 
   // 详情
@@ -4256,11 +4237,34 @@ export function maybeHandleSkillBaseMockRequest<T>(
   }
 
   if (channel === 'skill' || channel === 'harnessSkill') {
+    if (method === 'get' && config.responseType === 'blob' && path.endsWith('/download/stream')) {
+      const legacy = handleSkillRequest('post', path.slice(0, -'/stream'.length), config);
+      if (!legacy?.meta.success || typeof legacy.data !== 'string') {
+        return Promise.reject(new Error(legacy?.meta.message || '下载失败'));
+      }
+      const url = legacy.data;
+      return fetch(url)
+        .then((response) => response.blob())
+        .then((blob) => mockBlobResponse(blob, config) as T)
+        .finally(() => URL.revokeObjectURL(url));
+    }
     const envelope = handleSkillRequest(method, path, config);
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   if (channel === 'skillDraft') {
     const envelope = handleSkillDraftRequest(method, path, config);
+    const downloadId = /^\/([^/]+)\/download$/.exec(path)?.[1];
+    if (method === 'post' && config.responseType === 'blob' && downloadId) {
+      const draft = findSkillDraft(downloadId);
+      if (!envelope?.meta.success || !draft) {
+        return Promise.reject(new Error(envelope?.meta.message || '草稿不存在'));
+      }
+      // Mock 草稿记录保留原有存储地址，二进制调用使用本地构造的附件。
+      const zip = new PizZip();
+      zip.file('SKILL.md', draft.skillMdContent);
+      const blob = zip.generate({ type: 'blob', mimeType: 'application/zip' });
+      return Promise.resolve(mockBlobResponse(blob, config) as T);
+    }
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   if (channel === 'api') {
@@ -4268,4 +4272,14 @@ export function maybeHandleSkillBaseMockRequest<T>(
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   return null;
+}
+
+function mockBlobResponse(data: Blob, config: AxiosRequestConfig) {
+  return {
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: { 'content-type': data.type },
+    config,
+  };
 }

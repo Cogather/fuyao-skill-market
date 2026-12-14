@@ -28,6 +28,7 @@ import { getProductPlanning } from './skillPlanningService';
 import {
   normalizeSkillImportResponse,
   normalizeSkillTransferParams,
+  openSkillExportResponse,
   skillImportErrorMessage,
 } from './skillTransferService';
 import {
@@ -141,7 +142,7 @@ type CapabilityHttpClient = {
     userId: string,
   ): Promise<unknown>;
   importPlanning(formData: FormData, params: SkillTransferParams): Promise<unknown>;
-  exportPlanning(params: SkillTransferParams): Promise<AxiosResponse<Blob>>;
+  exportPlanning(params: SkillTransferParams): Promise<AxiosResponse>;
   queryCatalog(params: QuerySkillMasterManagementBody): Promise<unknown>;
   createCatalog(
     body: CapabilityCatalogCreateBody,
@@ -154,7 +155,7 @@ type CapabilityHttpClient = {
   deleteCatalog(id: string | number, userId: string): Promise<unknown>;
   batchDeleteCatalog(ids: Array<string | number>, userId: string): Promise<unknown>;
   importCatalog(formData: FormData, params: SkillTransferParams): Promise<unknown>;
-  exportCatalog(params: SkillTransferParams): Promise<AxiosResponse<Blob>>;
+  exportCatalog(params: SkillTransferParams): Promise<AxiosResponse>;
 };
 
 const capabilityHttpClients: Record<MockHarnessCapabilityType, CapabilityHttpClient> = {
@@ -566,8 +567,9 @@ export async function importHttpCapabilityPlanning(
 export async function exportHttpCapabilityPlanning(
   type: MockHarnessCapabilityType,
   query: SkillPlanningQuery,
-): Promise<AxiosResponse<Blob>> {
-  return capabilityHttpClients[type].exportPlanning(planningTransferParams(query));
+): Promise<AxiosResponse> {
+  const response = await capabilityHttpClients[type].exportPlanning(planningTransferParams(query));
+  return response;
 }
 
 function planningHeaders(type: MockHarnessCapabilityType): string[] {
@@ -931,9 +933,11 @@ export async function importHttpCapabilityCatalog(
 
 export async function exportHttpCapabilityCatalog(
   type: MockHarnessCapabilityType,
+  _records: SkillMasterRecord[],
   scope: HarnessCapabilityCatalogHttpScope,
-): Promise<AxiosResponse<Blob>> {
-  return capabilityHttpClients[type].exportCatalog(normalizeCatalogScope(scope));
+): Promise<void> {
+  const response = await capabilityHttpClients[type].exportCatalog(normalizeCatalogScope(scope));
+  openSkillExportResponse(response);
 }
 
 export async function getHttpCapabilityProducts(

@@ -1764,16 +1764,16 @@
 .ops-org-bars::-webkit-scrollbar,
 .ops-skill-table-wrap::-webkit-scrollbar,
 .ops-top-card .ops-card-body::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 3px;
+  height: 3px;
 }
 
 .ops-tree.board-org-tree::-webkit-scrollbar-thumb,
 .ops-org-bars::-webkit-scrollbar-thumb,
 .ops-skill-table-wrap::-webkit-scrollbar-thumb,
 .ops-top-card .ops-card-body::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
+  background: var(--devui-line, #adb0b8);
+  border-radius: 8px;
 }
 
 .ops-tree.board-org-tree::-webkit-scrollbar-track,
@@ -2580,13 +2580,13 @@
 }
 
 .ops-dashboard .ops-dimension-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 3px;
+  height: 3px;
 }
 
 .ops-dashboard .ops-dimension-scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #cbd5e1;
+  border-radius: 8px;
+  background: var(--devui-line, #adb0b8);
 }
 
 .ops-dashboard .ops-dimension-scroll::-webkit-scrollbar-track {
@@ -4484,6 +4484,24 @@
   overflow: hidden;
 }
 
+/* 滚动条统一样式：对齐 AgentPortal 应用广场（运行时实测值：3px 宽、圆角8px、thumb 主题变量、轨道透明） */
+.skill-market-shell ::-webkit-scrollbar {
+  width: 3px;
+  height: 10px;
+}
+
+.skill-market-shell ::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: var(--devui-line, #adb0b8);
+
+}
+
+.skill-market-shell ::-webkit-scrollbar-track
+.skill-market-shell ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+
 .skill-market-shell.is-ops-embed-tab {
   height: 100vh;
   height: 100dvh;
@@ -4492,32 +4510,34 @@
   overflow: hidden;
 
   > .ops-embed-wrap {
-    height: 100%;
-  }
-
-  .ops-embed-frame {
+    position: relative;
     display: block;
     width: 100%;
     height: 100%;
-    border: 0;
+    overflow: hidden;
+
+    > .ops-embed-frame > .ops-embed-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
   }
 }
 
 .skill-market-shell.is-hot-tab {
-  height: 100vh;
+  height: auto;
   min-height: 100vh;
   padding-bottom: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
 }
 
 .skill-market-shell.is-hot-tab .tabs-panel.hot-panel {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
 .skill-market-shell.is-hot-tab .hot-hero-simple,
@@ -4527,15 +4547,13 @@
 }
 
 .skill-market-shell.is-hot-tab .hot-skill-section {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
   display: flex;
   flex-direction: column;
 }
 
 .skill-market-shell.is-hot-tab .hot-skill-section > iframe {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: none;
 }
 
 .market-topbar {
@@ -4857,7 +4875,7 @@
 }
 
 .overview-panel .market-list-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 3px;
 }
 
 .overview-panel .market-list-scroll::-webkit-scrollbar-track {
@@ -4865,8 +4883,8 @@
 }
 
 .overview-panel .market-list-scroll::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #cbd5e1;
+  border-radius: 8px;
+  background: var(--devui-line, #adb0b8);
 }
 
 .market-sidebar .dim-block,
@@ -6627,7 +6645,7 @@
 }
 
 .all-dimension-dropdown::-webkit-scrollbar {
-  width: 8px;
+  width: 3px;
 }
 
 .all-dimension-dropdown::-webkit-scrollbar-track {
@@ -6635,8 +6653,8 @@
 }
 
 .all-dimension-dropdown::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #cbd5e1;
+  border-radius: 8px;
+  background: var(--devui-line, #adb0b8);
 }
 
 .all-category-chips {
@@ -7180,14 +7198,14 @@
 }
 
 .hot-hero-simple {
-  padding: 72px 20px 34px;
+  padding: 36px 20px 34px;
   text-align: center;
 }
 
-.hot-hero-simple h1 {
+.hot-hero-simple h2 {
   margin: 0 0 18px;
   color: #15171d;
-  font-size: 52px;
+  font-size: 38px;
   font-weight: 950;
   line-height: 1.05;
   letter-spacing: 0;
@@ -7303,8 +7321,8 @@
     padding: 36px 0 24px;
   }
 
-  .hot-hero-simple h1 {
-    font-size: 38px;
+  .hot-hero-simple h2 {
+    font-size: 28px;
   }
 
   .hot-hero-simple .market-stats-row {
@@ -7531,8 +7549,8 @@
 }
 
 .hot-skill-section {
-  margin: 34px 0 0;
-  padding: 0 clamp(16px, 4vw, 60px) 40px;
+  margin: 25px 0 0;
+  padding: 0 clamp(16px, 4vw, 60px);
 }
 
 .hot-section-title {
@@ -7540,7 +7558,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
-  margin-bottom: 6px;
+  margin-bottom: 18px;
 }
 
 .hot-section-title h2 {
@@ -9432,7 +9450,7 @@ span {
 }
 
 .skill-market-shell.is-overview-tab .all-filter-panel::-webkit-scrollbar {
-  width: 8px;
+  width: 3px;
 }
 
 .skill-market-shell.is-overview-tab .all-filter-panel::-webkit-scrollbar-track {
@@ -9440,8 +9458,8 @@ span {
 }
 
 .skill-market-shell.is-overview-tab .all-filter-panel::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #cbd5e1;
+  border-radius: 8px;
+  background: var(--devui-line, #adb0b8);
 }
 
 /* Ops dimension tree expands over the detail list so users can scan deeper levels quickly. */

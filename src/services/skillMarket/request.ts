@@ -28,6 +28,7 @@ axiosRequest.interceptors.response.use(
     return Promise.reject(response.data);
   },
   (error) => {
+    // Blob 请求的错误体也是 Blob，登录过期直接按 HTTP 状态处理。
     if (error?.response?.status === 401) {
       return Promise.reject(new Error('登录已过期，请重新登录'));
     }
@@ -82,13 +83,14 @@ function stripPrefix(url: unknown, prefix: string): string {
   return path;
 }
 
-async function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): Promise<T> {
+function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): Promise<T> {
   const mock = maybeHandleSkillBaseMockRequest<T>(channel, requestConfig);
   if (mock) {
     return mock;
   }
-  // The response interceptor returns either response.data or the full Blob response.
-  return (await axiosRequest.request<unknown>(requestConfig)) as T;
+  return axiosRequest.request<T, T>({
+    ...requestConfig,
+  });
 }
 
 // 请求方法

@@ -6,7 +6,6 @@ import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
 import type { SkillPublishOrgOption, SkillPublishScope } from '../../types/skill';
 import BusinessDimensionCascader from './BusinessDimensionCascader.vue';
-import { serviceSucceeded } from './debug/utils/utils';
 
 const skillMarketStore = useSkillMarketStore();
 const userStore = useProfileStore();
@@ -340,6 +339,19 @@ function parseUploadOk(info: any): void {
 
 function readEnvelopeRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+function serviceSucceeded(value: unknown): boolean {
+  const record = readEnvelopeRecord(value);
+  const meta = readEnvelopeRecord(record.meta);
+  if (typeof meta.success === 'boolean') {
+    return meta.success;
+  }
+  if (record.success === false) {
+    return false;
+  }
+  const code = record.code;
+  return code === undefined || code === 0 || code === 200 || code === '0' || code === '200';
 }
 
 function serviceMessage(value: unknown, fallback: string): string {

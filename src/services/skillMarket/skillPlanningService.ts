@@ -531,6 +531,27 @@ export function normalizeUserDepartmentOptions(response: unknown): SkillPlanning
   return Array.from(optionMap.values());
 }
 
+export function normalizeHttpDownloadUrl(response: unknown): string {
+  const data = unwrapResponseData<unknown>(response);
+  if (typeof data === 'string') {
+    const text = data.trim();
+    if(text) {
+      return text;
+    }
+  }
+
+  const record =
+    data && typeof data === 'object'
+      ? (data as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+  const url = record.url ?? record.link ?? record.downloadUrl ?? record.href;
+  const text = typeof url === 'string' ? url.trim() : '';
+  if (!text) {
+    throw new Error('未获取到导入模板下载链接');
+  }
+  return text;
+}
+
 function normalizeTaxonomyRequestParams(
   params: SkillPlanningTaxonomyOptionParams,
 ): SkillPlanningTaxonomyOptionParams {
@@ -709,7 +730,7 @@ export async function exportAllSkillPlanningList(
 
 export async function exportSkillPlanningSupplementFile(
   query: SkillPlanningQuery,
-): Promise<AxiosResponse<Blob> | null> {
+): Promise<AxiosResponse | null> {
   const params = toSkillTransferParams(query);
   if (!useHttpTransport()) {
     const rows = await (await loadMockService()).exportAllSkillPlanningList(query);

@@ -1,6 +1,8 @@
 import type { SkillTransferParams } from './apiTypes';
-import { saveBlobResponse } from './blobDownload';
 import type { SkillPlanningImportResult } from './skillPlanningShared';
+
+import type { AxiosResponse } from 'axios';
+import { saveBlobResponse } from './blobDownload';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -147,34 +149,27 @@ export function normalizeSkillImportResponse(response: unknown): SkillPlanningIm
   };
 }
 
-export async function openSkillExportResponse(
-  response: unknown,
-  fallbackName: string,
-): Promise<void> {
-  const fallbackMessage = '导出失败，请稍后重试';
-  const record = asRecord(response);
-  const body = record.data;
-  const blob = response instanceof Blob ? response : body instanceof Blob ? body : null;
-  let envelope = typeof record.status === 'number' && record.headers ? body : response;
-
-  if (blob) {
-    const contentType = blob.type || textValue(asRecord(record.headers)['content-type']);
-    if (!/[+/]json(?:\s*;|$)/i.test(contentType)) {
-      saveBlobResponse(response, fallbackName);
-      return;
-    }
-    // responseType: 'blob' 也会把旧版的 JSON 信封包装成 Blob。
-    try {
-      envelope = JSON.parse(await blob.text());
-    } catch {
-      throw new Error(fallbackMessage);
-    }
+/**
+ * 接收 blob 响应并本地保存 (createObjectURL -> `<a>.click() -> revokeObjectURL)
+ * 
+ * 兼容历史：若响应是带 data.url 的信封（旧导出），则回退到 window.open;
+ * 否则按 blob 响应 (AxiosResponse) 本地保存。
+ */
+export function openSkillExportResponse(response: unknown, fallbackName = 'export.xlsx'): void {
+  const recordValue = asRecord(response);
+  const maybeUrl = textValue(recordValue.data);
+  if (maybeUrl && /^https?:\/\//i.test(maybeUrl)) {
+    window.open(maybeUrl, '_blank', 'noopener,noreferrer');
+    return;
   }
-
-  assertTransferSuccess(envelope, fallbackMessage);
-  const data = asRecord(envelope).data;
-  const url = textValue(typeof data === 'string' ? data : asRecord(data).url);
-  if (!/^https?:\/\//i.test(url)) {
+  const blob = (response as Partial<AxiosResponse> | null)?.data;
+  if(blob instanceof Blob) {
+    saveBlobResponse(response, fallbackName);
+    return;
+  }
+  assertTransferSuccess(response, '导出失败，请稍后重试');
+  const url = textValue(asRecord(response).data);
+  if (!url) {
     throw new Error('导出成功，但未获取到下载链接');
   }
   window.open(url, '_blank', 'noopener,noreferrer');

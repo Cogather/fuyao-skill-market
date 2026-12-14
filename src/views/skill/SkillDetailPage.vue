@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import SkillDetailDialog from '../../components/skill/SkillDetailDialog.vue';
 import SkillVersionManageDialog from '../../components/skill/SkillVersionManageDialog.vue';
 import type { SkillVersionListItemDto } from '../../services/skillMarket/apiTypes';
-import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
+import { extractBlob, parseFilename } from '../../services/skillMarket/blobDownload';
 import { skillBaseService, webfrondUrl } from '../../services/skillMarket/skillBaseService';
 import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
@@ -20,9 +20,7 @@ const router = useRouter();
 const skillMarketStore = useSkillMarketStore();
 const userStore = useProfileStore();
 
-type DetailSourceTab = UserInnerTab | 'planning';
-
-const innerTabAliases: Record<string, DetailSourceTab> = {
+const innerTabAliases: Record<string, UserInnerTab> = {
   hot: 'hot',
   overview: 'overview',
   market: 'overview',
@@ -35,8 +33,6 @@ const innerTabAliases: Record<string, DetailSourceTab> = {
   org: 'org',
   approval: 'approval',
   review: 'review',
-  planning: 'planning',
-  skillPlanning: 'planning',
 };
 
 const loading = ref(false);
@@ -62,7 +58,7 @@ const routeSkillId = computed(() => {
   return Array.isArray(raw) ? String(raw[0] ?? '').trim() : String(raw ?? '').trim();
 });
 
-function routeTabFromValue(value: unknown): DetailSourceTab {
+function routeTabFromValue(value: unknown): UserInnerTab {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== 'string') {
     return 'overview';
@@ -390,7 +386,19 @@ async function downloadSkillVersion(version?: string): Promise<void> {
       params.version = targetVersion;
     }
     const response = await skillBaseService.downloadSkillStream(id, params);
-    saveBlobResponse(response, `skill-${id}.zip`);
+    const blob = extractBlob(response);
+    if (!blob) throw new Error('下载响应不是有效的二进制流');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = parseFilename(response, `skill-${id}.zip`);
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
     if (skillDetail.value) {
       const nextDownloads = Number(skillDetail.value.downloads ?? 0) + 1;
       skillDetail.value = {
@@ -416,12 +424,13 @@ function goBackToMarket(): void {
     },
   });
   // 通知父页面
+  if (!webfrondUrl) return;
   window.parent.postMessage(
     {
       type: 'CHILD_TAB_CHANGE',
       tab: sourceTab.value,
     },
-    webfrondUrl ?? '/',
+    webfrondUrl,
   );
 }
 

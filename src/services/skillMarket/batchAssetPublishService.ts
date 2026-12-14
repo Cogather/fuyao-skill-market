@@ -175,19 +175,21 @@ function mapResult(response: unknown, input: HarnessBatchPublishInput): HarnessB
 
 export const batchAssetPublishService = {
   async queryOptions(query: HarnessBatchPublishQuery): Promise<HarnessBatchPublishOptions> {
-    if (transportIsHttp) throw new Error('HTTP 模式暂不支持批量发布');
     const params = {
       assetType: apiType(query.assetType),
       userId: required(query.userId, '尚未获取当前用户工号'),
       deptCode: required(query.deptCode, '请先选择部门，再进行批量发布'),
     };
-    const response = await batchAssetPublishMock.queryPending(params);
+    const response = transportIsHttp
+      ? await request(() => skillBaseService.queryHarnessBatchPublishPending(params))
+      : await batchAssetPublishMock.queryPending(params);
     return mapOptions(response, params);
   },
   async submit(input: HarnessBatchPublishInput): Promise<HarnessBatchPublishResult> {
-    if (transportIsHttp) throw new Error('HTTP 模式暂不支持批量发布');
     const body = normalizeInput(input);
-    const response = await batchAssetPublishMock.submit(body);
+    const response = transportIsHttp
+      ? await request(() => skillBaseService.publishHarnessAssetBatch(body))
+      : await batchAssetPublishMock.submit(body);
     return mapResult(response, body);
   },
   async queryProgress(

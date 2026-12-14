@@ -1,6 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { mergeUniquePage } from '../utils/infiniteScroll';
-import { saveBlobResponse } from '../services/skillMarket/blobDownload';
 import {
   buildHttpExtensionTree,
   extensionAssemblyHttp,
@@ -245,7 +244,18 @@ export function useExtensionHttpAssembly(
         inheritBypass: model().inheritBypass !== false,
       });
       if (epoch !== generation) return false;
-      saveBlobResponse(blob, `${scope.extensionName}.zip`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${scope.extensionName}.zip`;
+      link.rel = 'noopener';
+      try {
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
       return true;
     } catch (cause) {
       if (epoch === generation) error.value = message(cause);

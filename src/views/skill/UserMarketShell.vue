@@ -8,7 +8,6 @@ import SkillDetailDialog from '../../components/skill/SkillDetailDialog.vue';
 import SkillVersionManageDialog from '../../components/skill/SkillVersionManageDialog.vue';
 import UploadSkillModal from '../../components/skill/UploadSkillModal.vue';
 import OrgPublishTaskPanel from '../../components/skill/OrgPublishTaskPanel.vue';
-import { downloadSkill } from '../../components/skill/debug/utils/utils';
 
 import ReviewCenterPage from '../skill/ReviewCenterPage.vue';
 import companyOpsDashboardJson from '/src/mock/opsDashboardCompanyDefault.json?raw';
@@ -38,7 +37,7 @@ import type {
 } from '../../types/skill';
 import { emptyOpsDashboardBundle } from '../../services/skillMarket/mock/opsDashboardUiDefaults';
 import { getMockMarketDepartmentsTree } from '../../services/skillMarket/mock/marketDepartmentsTreeDefault';
-import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
+import { extractBlob, parseFilename } from '../../services/skillMarket/blobDownload';
 import {
   parseDeptNamePath,
   type DeptTreeNode,
@@ -73,14 +72,16 @@ const transportIsHttp = import.meta.env.VITE_SKILL_MARKET_TRANSPORT === 'http';
 const route = useRoute();
 const router = useRouter();
 
-const hotMarketStatsByKey = ref<any>({
+const hotMarketStatsByKey = ref({
   skillCount: { key: 'skillCount', label: 'SKILL', value: '7.4万' },
   creatorCount: { key: 'creatorCount', label: '创作人数', value: '1.2万' },
   accessCount: { key: 'accessCount', label: '调用数', value: '230万' },
   downloadCount: { key: 'downloadCount', label: '下载数', value: '86万' },
 });
 
-const innerTabAliases: Record<string, UserInnerTab> = {
+type MarketTab = UserInnerTab | 'planning';
+
+const innerTabAliases: Record<string, MarketTab> = {
   hot: 'hot',
   热榜: 'hot',
   overview: 'overview',
@@ -104,13 +105,22 @@ const innerTabAliases: Record<string, UserInnerTab> = {
   审核中心: 'approval',
   review: 'review',
   评审中心: 'review',
+  planning: 'planning',
 };
+
+function resolveMarketTab(value: unknown): MarketTab {
+  const key = firstRouteString(value);
+  if (Object.prototype.hasOwnProperty.call(innerTabAliases, key)) {
+    return innerTabAliases[key] ?? 'overview';
+  }
+  return 'overview';
+}
 
 const helpLink = () => {
   showToast('帮助说明暂未配置');
 };
 
-const innerTab = ref<UserInnerTab>(route?.query?.tab || 'hot');
+const innerTab = ref<MarketTab>(resolveMarketTab(route.query.tab));
 const uploadOpen = ref(false);
 const search = ref('');
 const hotSearch = ref('');
@@ -118,6 +128,8 @@ const hotSearch = ref('');
 const hotSearchMode = ref<'normal' | 'smart'>('normal');
 const hotSkills = ref<any[]>([]);
 const hotSkillsLoading = ref(false);
+const hotSearchActive = computed(() => Boolean(hotSearch.value.trim()));
+let hotSkillsRequestSequence = 0;
 /** Mock：组织展示名；HTTP：组织 id 字符串（对接 `orgId`） */
 const levelFilter = ref('all');
 /** 市场部门级联：路径各段对应 `departmentL1`～`departmentL6`（与设计文档 §3.3.3 一致，多字段 AND） */
@@ -1014,22 +1026,7 @@ const tabPanelFillStyle = computed(() => {
   };
 });
 
-let overviewSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-const overviewSearchQuery = ref('');
-
-// overviewIframeSrc 动态拼接：基础 URL 来自环境变量，搜索词非空时追加 &q=<encodeURIComponent(搜索词)>
-const overviewIframeSrc = computed(() => {
-  const base = import.meta.env.VITE_AGENT_CENTER_AI_API_BASE || '';
-  const q = overviewSearchQuery.value.trim();
-  if (!base) {
-    return '';
-  }
-  if (!q) {
-    return base;
-  }
-  const separator = base.includes('?') ? '&' : '?';
-  return `${base}${separator}q=${encodeURIComponent(q)}`;
-});
+const overviewIframeSrc = import.meta.env.VITE_AGENT_CENTER_AI_API_BASE || '';
 
 // 热榜 iframe 链接固定不变，由环境变量提供
 const hotIframeSrc = import.meta.env.VITE_HOT_SKILL_IFRAME_SRC || '';
@@ -1150,7 +1147,7 @@ const handleParentMessage = async (event: MessageEvent) => {
     return;
   }
   const data = event.data;
-  const thisTab = data?.tab ?? 'hot';
+  const thisTab = resolveMarketTab(data?.tab);
   if (data?.type === 'Skill_Square_Init' && !data?.view) {
     goTab(thisTab);
   }
@@ -1229,10 +1226,6 @@ onBeforeUnmount(() => {
   }
   if (overviewDimensionResizeFrame) {
     window.cancelAnimationFrame(overviewDimensionResizeFrame);
-  }
-  if (overviewSearchDebounceTimer) {
-    clearTimeout(overviewSearchDebounceTimer);
-    overviewSearchDebounceTimer = null;
   }
   stopOpsDimensionResize();
 });
@@ -1336,13 +1329,6 @@ const changeOverviewTab = async (tabName: string) => {
 const onSearchKeyWord = async (event: Event) => {
   const query = (event.target as HTMLInputElement).value;
   overviewFilterObj.value.keyword = query;
-  // 同步搜索词到 overviewIframeSrc 的 q 参数（防抖300ms）
-  if (overviewSearchDebounceTimer) {
-    clearTimeout(overviewSearchDebounceTimer);
-  }
-  overviewSearchDebounceTimer = setTimeout(() => {
-    overviewSearchQuery.value = query;
-  }, 300);
   await reloadOverviewFirstPageFromUserInput();
 };
 
@@ -1559,7 +1545,7 @@ function openUpload(): void {
   uploadOpen.value = true;
 }
 
-function goTab(tab: UserInnerTab, replace = false): void {
+function goTab(tab: MarketTab, replace = false): void {
   innerTab.value = tab;
   closeDetailPanel();
   const target = {
@@ -1634,70 +1620,62 @@ async function loadSyncApplicationRows(): Promise<void> {
   }
 }
 
-// const loadHotSkillNums = async () => {
-//   await skillBaseService.getHotSkillNums().then((res: any) => {
-//     if (res.meta.success && res.data) {
-//       Object.keys(res.data).map((key) => {
-//         if (hotMarketStatsByKey.value[key]) {
-//           hotMarketStatsByKey.value[key].value = res.data[key].toString();
-//         }
-//       });
-//     }
-//   });
-// };
-
-// async function loadHotSkillCards(): Promise<void> {
-//   hotSkillsLoading.value = true;
-//   try {
-//     const params: Record<string, unknown> = {
-//       pageNum: 1,
-//       pageSize: 6,
-//       sortBy: 'downloads',
-//       sortOrder: 'desc',
-//       keyword: hotSearch.value,
-//     };
-//     if (hotSearchMode.value === 'smart') {
-//       params.searchMode = 'smart';
-//     }
-//     const res = await skillBaseService.querySkillList(params);
-//     if (res?.meta?.success && res?.data) {
-//       hotSkills.value = [...res.data];
-//     }
-//   } catch (e) {
-//     if (transportIsHttp) {
-//       showToast(e instanceof Error ? e.message : '热门 Skill 加载失败');
-//     }
-//   } finally {
-//     hotSkillsLoading.value = false;
-//   }
-// }
-
-const onSearchHot = async (e: Event | KeyboardEvent) => {
-  const value = (e.target as HTMLInputElement).value;
-  hotSearch.value = value;
-  // await loadHotSkillCards();
-  if (e.type === 'keydown') {
-    hotSearchToOverview(value);
+async function loadHotSkillNums(): Promise<void> {
+  const res = await skillBaseService.getHotSkillNums().catch(() => null);
+  if (!res?.meta?.success || !res.data) return;
+  for (const [key, stat] of Object.entries(hotMarketStatsByKey.value)) {
+    const value = res.data[key];
+    if (typeof value === 'string' || typeof value === 'number') {
+      stat.value = String(value);
+    }
   }
-};
+}
 
-const hotSearchToOverview = (value: string) => {
-  const q = (value ?? '').trim();
-  search.value = q;
-  overviewSearchQuery.value = q;
-  hotSearch.value = '';
-  goTab('overview');
-};
-
-const setHotSearchMode = async (mode: 'normal' | 'smart') => {
-  if (hotSearchMode.value === mode) {
-    return;
+async function loadHotSkillCards(): Promise<void> {
+  const sequence = ++hotSkillsRequestSequence;
+  hotSkillsLoading.value = true;
+  try {
+    const params: Record<string, unknown> = {
+      pageNum: 1,
+      pageSize: 6,
+      sortBy: 'downloads',
+      sortOrder: 'desc',
+      keyword: hotSearch.value.trim(),
+    };
+    if (hotSearchMode.value === 'smart') {
+      params.searchMode = 'smart';
+    }
+    const res = await skillBaseService.querySkillList(params);
+    if (sequence === hotSkillsRequestSequence) {
+      if (res?.meta?.success && Array.isArray(res.data)) {
+        hotSkills.value = [...res.data];
+      } else {
+        hotSkills.value = [];
+      }
+    }
+  } catch (e) {
+    if (sequence === hotSkillsRequestSequence) {
+      hotSkills.value = [];
+      if (transportIsHttp) {
+        showToast(e instanceof Error ? e.message : '热门 Skill 加载失败');
+      }
+    }
+  } finally {
+    if (sequence === hotSkillsRequestSequence) hotSkillsLoading.value = false;
   }
+}
+
+async function onSearchHot(event: Event): Promise<void> {
+  if ('isComposing' in event && event.isComposing) return;
+  hotSearch.value = (event.target as HTMLInputElement).value;
+  await loadHotSkillCards();
+}
+
+async function setHotSearchMode(mode: 'normal' | 'smart'): Promise<void> {
+  if (hotSearchMode.value === mode) return;
   hotSearchMode.value = mode;
-  if (hotSearch.value.trim()) {
-    // await loadHotSkillCards();
-  }
-};
+  if (hotSearchActive.value) await loadHotSkillCards();
+}
 
 const myReleasePageNumValue = ref<number>(1);
 const myReleasePageSizeValue = ref<number>(16);
@@ -2166,10 +2144,10 @@ async function executeDeleteMyReleaseSkill(): Promise<void> {
 }
 
 watch(
-  () => [route.query, route.path],
-  ([query, path]) => {
-    if (query.tab && query.tab !== innerTab.value) {
-      innerTab.value = query.tab as UserInnerTab;
+  () => resolveMarketTab(route.query.tab),
+  (tab) => {
+    if (tab !== innerTab.value) {
+      innerTab.value = tab;
       closeDetailPanel();
     }
   },
@@ -2180,7 +2158,7 @@ watch(
   async (tab) => {
     closeDeleteConfirm();
     if (tab === 'hot') {
-      // await Promise.all([loadHotSkillNums(), loadHotSkillCards()]);
+      await Promise.all([loadHotSkillNums(), loadHotSkillCards()]);
     }
     if (tab === 'overview') {
       await startOverviewRemoteFetch();
@@ -2340,7 +2318,7 @@ async function submitReviewModal(): Promise<void> {
 }
 
 function skillKey(skill: Skill): string {
-  return skill.id ?? skill.skill_id;
+  return String(skill.id ?? skill.skill_id ?? '');
 }
 
 function skillTitle(skill: Skill): string {
@@ -2594,18 +2572,36 @@ function goOrgPublishTasks(): void {
   releaseFilter.value = 'orgPublish';
 }
 
-async function onDownload(id: string | number, version?: string): Promise<void> {
-  const skillId = String(id);
+function saveSkillDownload(response: unknown, fallbackName: string): void {
+  const blob = extractBlob(response);
+  if (!blob) throw new Error('下载响应不是有效的二进制流');
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = parseFilename(response, fallbackName);
   try {
-    const response = await skillBaseService.downloadSkillStream(skillId, {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  }
+}
+
+async function onDownload(id: string, version?: string): Promise<void> {
+  if (!id) return;
+  try {
+    const response = await skillBaseService.downloadSkillStream(id, {
       userId: userId.value,
       version,
     });
-    saveBlobResponse(response, `skill-${skillId}.zip`);
+    saveSkillDownload(response, `skill-${id}.zip`);
 
-    const skill = newSkills.value.find((item) => String(skillKey(item)) === skillId);
-    if (skill) {
-      skill.downloads = Number(skill.downloads ?? 0) + 1;
+    const matches = [newSkills.value, hotSkills.value].map((rows) =>
+      rows.find((item) => skillKey(item) === id),
+    );
+    for (const skill of new Set(matches)) {
+      if (skill) skill.downloads = Number(skill.downloads ?? 0) + 1;
     }
   } catch (e) {
     showToast(e instanceof Error ? e.message : '下载失败');
@@ -2632,7 +2628,9 @@ async function onDownloadToFormData(id: string, version?: string): Promise<FormD
     if (!env.meta.success || !env.data) {
       throw new Error(env.message || '下载失败');
     }
-    const blob = await downloadSkill(env.data);
+    const response = await fetch(env.data);
+    if (!response.ok) throw new Error('下载失败');
+    const blob = await response.blob();
 
     // 创建 FormData 并存入 file
     const formData = new FormData();
@@ -2714,7 +2712,7 @@ const handleDetailItem = async (skill: any, id: any) => {
 async function openSkillDetailRoute(
   skillId: string,
   replace = false,
-  tab: unknown = innerTab.value,
+  tab: MarketTab = innerTab.value,
 ): Promise<void> {
   if (!skillId) {
     return;
@@ -2843,7 +2841,7 @@ function onDetailDownload(): void {
     void onDownloadAiEvolution(String(skill.id ?? ''));
     return;
   }
-  void onDownload(skill.id, skill.currentVersion);
+  void onDownload(skillKey(skill), skill.currentVersion);
 }
 
 async function onDownloadAiEvolution(id: string): Promise<void> {
@@ -2852,7 +2850,7 @@ async function onDownloadAiEvolution(id: string): Promise<void> {
   }
   try {
     const response = await skillBaseService.downloadSkillDraft(id, { userId: userId.value });
-    saveBlobResponse(response, `skill-draft-${id}.zip`);
+    saveSkillDownload(response, `skill-draft-${id}.zip`);
   } catch (e) {
     showToast(e instanceof Error ? e.message : '下载失败');
   }
@@ -4005,11 +4003,11 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
       :style="tabPanelFillStyle"
     >
       <section class="hot-hero-simple">
-        <h1>发现高价值 <span class="grad-text">Agent Skills</span>，让优秀能力被复用</h1>
+        <h2>发现高价值 <span class="grad-text">Agent Skills</span>，让优秀能力被复用</h2>
         <p class="hero-desc">
           汇聚创作者打造的优秀 Skill，发现高人气、高质量、值得复用的 Top 能力作品。
         </p>
-        <div class="market-stats-row" aria-label="热榜概览指标">
+        <div v-if="false" class="market-stats-row" aria-label="热榜概览指标">
           <div class="market-stat-card">
             <div class="market-stat-icon skills" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none">
@@ -4095,7 +4093,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
       </section>
 
       <div class="hot-search-row" role="search">
-        <div v-if="false" class="hot-search-mode" role="radiogroup" aria-label="检索模式">
+        <div class="hot-search-mode" role="radiogroup" aria-label="检索模式">
           <button
             type="button"
             class="hot-search-mode-item"
@@ -4148,17 +4146,21 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           <input
             v-model="hotSearch"
             type="search"
-            placeholder="输入名称和描述搜索 Skill"
+            placeholder="搜索热门 Skill / 创建者 / 描述"
             @keydown.enter="onSearchHot"
             @input="onSearchHot"
           />
         </label>
-        <button type="button" class="hot-search-more" @click="hotSearchToOverview(hotSearch)">
+        <button type="button" class="hot-search-more" @click="goTab('overview')">
           探索全部技能 <span aria-hidden="true">→</span>
         </button>
       </div>
 
-      <section class="hot-skill-section" aria-label="热门 Skill">
+      <section
+        class="hot-skill-section"
+        aria-label="热门 Skill"
+        :aria-busy="hotSearchActive && hotSkillsLoading"
+      >
         <div class="hot-section-title">
           <div>
             <h2>
@@ -4185,40 +4187,35 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           </div>
         </div>
 
-        <!-- 新增：嵌入 AgentCenter 热榜页 -->
         <iframe
           v-if="hotIframeSrc"
+          v-show="!hotSearchActive"
+          class="hot-embed-frame"
           :src="hotIframeSrc"
-          style="
-            width: 100%;
-            height: 100%;
-            display: block;
-            border-width: medium;
-            border-style: none;
-            border-color: currentColor;
-            border-image: none;
-            mix-blend-mode: multiply;
-            margin-top: 10px;
-          "
+          title="热门 Skill"
+          height="1264"
           allow="fullscreen"
           loading="eager"
+          scrolling="no"
         />
 
-        <!-- 原热门 Skill 卡片列表，默认隐藏，保留代码便于回退 -->
-        <div v-if="false && hotSkills.length > 0" class="hot-skill-grid">
+        <div
+          v-if="hotSearchActive && !hotSkillsLoading && hotSkills.length > 0"
+          class="hot-skill-grid"
+        >
           <SkillCard
-            v-for="(s, index) in hotSkills"
-            :key="s.id"
+            v-for="s in hotSkills"
+            :key="skillKey(s)"
             :skill="s"
             class="market-skill-card"
             menu-mode="download-only"
             layout="overviewMarket"
-            @download="onDownload(s.id, s.currentVersion)"
+            @download="onDownload(skillKey(s), s.currentVersion ?? s.version)"
             @open-detail="openHotSkillDetail(s)"
             @update-skill-data="updateSkillData"
           />
         </div>
-        <p v-if="false" class="empty hot-empty">
+        <p v-else-if="hotSearchActive" class="empty hot-empty">
           {{ hotSkillsLoading ? '热门 Skill 加载中…' : '暂无匹配的热门 Skill' }}
         </p>
       </section>
@@ -4615,7 +4612,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                 :skill="s"
                 menu-mode="download-only"
                 layout="overviewMarket"
-                @download="onDownload(s.id, s.currentVersion)"
+                @download="onDownload(skillKey(s), s.currentVersion)"
                 @open-detail="openDetailPanel"
                 @view-versions="onViewVersions"
               />
@@ -4688,7 +4685,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           :skill="s"
           variant="coreHarness"
           menu-mode="full"
-          @download="onDownload(s.id, s.currentVersion)"
+          @download="onDownload(skillKey(s), s.currentVersion)"
           @view-versions="onViewVersions"
         />
       </div>

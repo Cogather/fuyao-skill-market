@@ -1,5 +1,6 @@
 import httpRequest from '@/services/skillMarket/request';
 import type { AxiosResponse } from 'axios';
+import type { HarnessBatchPublishInput, HarnessBatchPublishQuery } from './batchAssetPublishTypes';
 import type {
   ExtensionBypassDownloadInput,
   ExtensionBypassIdentity,
@@ -20,6 +21,7 @@ import type {
   ExpertCheckDto,
   SkillEvaluationDetailParams,
   SkillEvaluationDetailResponseDto,
+  SkillPlanningDepartmentAdminsBody,
   QuerySkillMasterManagementBody,
   QueryHarnessAssetComponentsBody,
   HarnessAssetComponentsResponse,
@@ -102,8 +104,10 @@ export const corecode = _corecode_env;
 
 export const ai = import.meta.env.VITE_SKILL_CORE_CODE_URL;
 
-function resolveWebfrondOrigin(raw: string | undefined): string | undefined {
-  if (!raw) return raw;
+function resolveWebfrondOrigin(raw: string | undefined): string {
+  if (!raw) {
+    return '';
+  }
   try {
     return new URL(raw).origin;
   } catch {
@@ -306,12 +310,9 @@ export const skillBaseService = {
       params: params,
     });
   },
-  downloadSkillStream: (
-    id: string,
-    params?: { userId?: string; version?: string },
-  ): Promise<AxiosResponse<Blob>> =>
-    httpRequest.skill({
-      url: `/${encodeURIComponent(id)}/download/stream`,
+  downloadSkillStream: (id: string, params: any): Promise<AxiosResponse> =>
+    httpRequest.skill<AxiosResponse>({
+      url: `/${id}/download/stream`,
       method: 'get',
       params,
       responseType: 'blob',
@@ -553,8 +554,8 @@ export const skillBaseService = {
     });
   },
 
-  exportSkillPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessSkill({
+  exportSkillPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessSkill<AxiosResponse>({
       url: '/config/supplement/export',
       method: 'get',
       params,
@@ -659,8 +660,8 @@ export const skillBaseService = {
     });
   },
 
-  exportSkillMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessSkill({
+  exportSkillMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessSkill<AxiosResponse>({
       url: '/management/export',
       method: 'get',
       params,
@@ -736,8 +737,8 @@ export const skillBaseService = {
     });
   },
 
-  exportAgentPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessAgent({
+  exportAgentPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessAgent<AxiosResponse>({
       url: '/config/supplement/export',
       method: 'get',
       params,
@@ -810,8 +811,8 @@ export const skillBaseService = {
     });
   },
 
-  exportAgentMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessAgent({
+  exportAgentMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessAgent<AxiosResponse>({
       url: '/management/export',
       method: 'get',
       params,
@@ -887,8 +888,8 @@ export const skillBaseService = {
     });
   },
 
-  exportCommandPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessCommand({
+  exportCommandPlanningSupplement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessCommand<AxiosResponse>({
       url: '/config/supplement/export',
       method: 'get',
       params,
@@ -961,8 +962,8 @@ export const skillBaseService = {
     });
   },
 
-  exportCommandMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.harnessCommand({
+  exportCommandMasterManagement: (params: SkillTransferParams): Promise<AxiosResponse> => {
+    return httpRequest.harnessCommand<AxiosResponse>({
       url: '/management/export',
       method: 'get',
       params,
@@ -988,10 +989,8 @@ export const skillBaseService = {
       headers: { 'Content-Type': 'application/json' },
       data,
     }),
-  getExtensionBypassDownload: (
-    params: ExtensionBypassDownloadInput,
-  ): Promise<AxiosResponse<Blob>> =>
-    httpRequest.harnessApi({
+  getExtensionBypassDownload: (params: ExtensionBypassDownloadInput): Promise<AxiosResponse> =>
+    httpRequest.harnessApi<AxiosResponse>({
       url: '/extensions/bypass/download',
       method: 'GET',
       params,
@@ -1079,12 +1078,29 @@ export const skillBaseService = {
     });
   },
 
+  queryHarnessBatchPublishPending: (params: HarnessBatchPublishQuery): Promise<unknown> =>
+    httpRequest.api({
+      url: '/v1/harness/assets/publish/batch/pending-list',
+      method: 'get',
+      params,
+      withCredentials: true,
+    }),
+
+  publishHarnessAssetBatch: (body: HarnessBatchPublishInput): Promise<unknown> =>
+    httpRequest.api({
+      url: '/v1/harness/assets/publish/batch',
+      method: 'post',
+      data: body,
+      withCredentials: true,
+    }),
+
   // Agent / Skill / Command 发布历史（支持 batchId 筛选）
   queryHarnessAssetPublishHistory: (body: any): any => {
     return httpRequest.harnessApi<any>({
       url: '/assets/publish/history',
       method: 'post',
       data: body,
+      withCredentials: true,
     });
   },
 
@@ -1094,6 +1110,7 @@ export const skillBaseService = {
       url: `/assets/publish/${encodeURIComponent(taskId)}/retry`,
       method: 'post',
       params,
+      withCredentials: true,
     });
   },
 
@@ -1462,9 +1479,9 @@ export const skillBaseService = {
   },
 
   // 草稿下载接口；params 含操作人工号 userId
-  downloadSkillDraft: (id: string, params: { userId: string }): Promise<AxiosResponse<Blob>> => {
-    return httpRequest.skillDraft({
-      url: `/${encodeURIComponent(id)}/download`,
+  downloadSkillDraft: (id: string, params: any): Promise<AxiosResponse> => {
+    return httpRequest.skillDraft<AxiosResponse>({
+      url: `/${id}/download`,
       method: 'post',
       params,
       responseType: 'blob',

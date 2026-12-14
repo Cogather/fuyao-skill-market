@@ -28,7 +28,6 @@ import {
 } from '../../services/skillMarket/atomicAssetPublishHttp';
 import type { ExtensionReleaseContext } from '../../services/skillMarket/extensionPublishHttp';
 import { getExtensionBypassDownload } from '../../services/skillMarket/extensionBypassService';
-import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
 import {
   getHarnessAssetApi,
   usesHttpHarnessAssetApi,
@@ -451,7 +450,17 @@ async function downloadExtension(): Promise<void> {
       version,
     });
     if (sequence !== extensionDownloadSequence) return;
-    saveBlobResponse(blob, `${extensionName}-${version}.zip`);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${extensionName}-${version}.zip`;
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
   } catch (cause) {
     if (sequence === extensionDownloadSequence) {
       extensionDownloadError.value = errorMessage(cause, '下载失败，请重试');
@@ -1212,7 +1221,6 @@ onBeforeUnmount(() => {
             导出
           </button>
           <button
-            v-if="!transportIsHttp"
             ref="batchPublishTrigger"
             type="button"
             class="asset-button is-primary"

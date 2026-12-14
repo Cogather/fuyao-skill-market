@@ -112,9 +112,14 @@ function protectedFiles(scene: ExtensionScene, layout: ExtensionLayoutMode): Set
   return files;
 }
 
-function protectedRoots(layout: ExtensionLayoutMode) {
+function protectedRoots(layout: ExtensionLayoutMode): string[] {
   const prefix = layoutPrefix(layout);
-  return [`${prefix}skills/`, `${prefix}commands/`, `${prefix}agents/`, '.cac-plugin/'] as const;
+  return [
+    `${prefix}skills/`,
+    `${prefix}commands/`,
+    `${prefix}agents/`,
+    '.cac-plugin/',
+  ];
 }
 
 function underProtectedRoot(
@@ -123,7 +128,9 @@ function underProtectedRoot(
   directory = false,
 ): boolean {
   const lowerPath = path.toLowerCase();
-  const [skillsRoot, commandsRoot, agentsRoot, pluginRoot] = protectedRoots(layout);
+  const [skillsRoot, commandsRoot, agentsRoot, pluginRoot] = protectedRoots(layout).map((root) =>
+    root.toLowerCase(),
+  )
   const inRoot = (root: string) => lowerPath.startsWith(root);
   if (inRoot(skillsRoot) || inRoot(pluginRoot)) return true;
   return [commandsRoot, agentsRoot].some((root) => {

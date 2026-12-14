@@ -4,6 +4,7 @@ import HarnessCapabilityCatalogPanel from '../../components/skill/HarnessCapabil
 import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import SkillMasterManagementPanel from '../../components/skill/SkillMasterManagementPanelV2.vue';
 import {
+  normalizeHttpDownloadUrl,
   querySkillPlanningActivityOptionGroups,
   querySkillPlanningSceneOptionGroups,
   querySkillPlanningUsers,
@@ -2453,7 +2454,15 @@ async function handleDownloadImportTemplate() {
 
   try {
     templateDownloadPending.value = true;
-    await capabilityPlanningApi.value.downloadPlanningTemplate();
+    const result = await capabilityPlanningApi.value.downloadPlanningTemplate();
+    if (result) {
+      const url = new URL(normalizeHttpDownloadUrl(result), window.location.href);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new Error('导入模板下载链接无效');
+      }
+      const opened = window.open(url.href, '_blank', 'noopener');
+      if (!opened) window.location.href = url.href;
+    }
     showToast('已开始下载导入模板');
   } catch (error) {
     showToast(error instanceof Error ? error.message : '导入模板下载失败，请稍后重试');
@@ -2506,7 +2515,7 @@ async function exportCurrentData() {
     exportSubmitting.value = true;
     const response = await capabilityPlanningApi.value.exportPlanning(syncQueryFilterObj(false));
     if (response !== null) {
-      await openSkillExportResponse(response, `${capabilityPlanningLabel.value}规划清单.xlsx`);
+      openSkillExportResponse(response, `${capabilityPlanningLabel.value}规划清单.xlsx`);
     }
     showToast(`已开始导出 ${capabilityPlanningLabel.value}`);
   } catch (error) {

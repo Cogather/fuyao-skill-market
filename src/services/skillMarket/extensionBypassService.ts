@@ -317,13 +317,10 @@ export async function getExtensionBypassDownload(
   if (!transportIsHttp) {
     return extensionBypassMockAdapter.getExtensionBypassDownload(scope);
   }
-  const { data: blob } = await skillBaseService.getExtensionBypassDownload(scope);
+  const response = await skillBaseService.getExtensionBypassDownload(scope);
+  const blob = (response as { data?: unknown })?.data;
   if (!(blob instanceof Blob)) {
-    throw new Error('下载响应不是有效的二进制流');
-  }
-  if (/^application\/(?:[^;]+\+)?json(?:;|$)/i.test(blob.type)) {
-    data(JSON.parse(await blob.text()));
-    throw new Error('下载响应不是有效的二进制流');
+    throw new Error('Extension 下载响应不是有效的二进制流');
   }
   return blob;
 }

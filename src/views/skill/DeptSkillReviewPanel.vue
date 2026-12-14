@@ -1,686 +1,478 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import type { MarketDeptCascaderNode } from '../../components/skill/MarketDeptCascader.vue';
-import {
-  mockDeptSkills,
-  mockPublishTargetOrgs,
-  mockPublishTasks,
-  type DeptSkillCommentItem,
-  type DeptSkillRow,
-  type PublishTask,
-  type PublishTaskSkill,
-  type PublishTargetOrg,
+import type {
+  DeptSkillCommentItem,
+  PublishTask,
+  PublishTaskSkill,
 } from '../../services/skillMarket/deptSkillReviewMock';
 import { skillBaseService } from '../../services/skillMarket/skillBaseService';
 
 const props = withDefaults(
   defineProps<{
-    /** 当前管理员工号（来自父级 userId） */
     userId?: string;
-    /** 部门树（复用市场总览等部门级联树，与评审/规划页一致） */
+    userName?: string;
     departmentTree?: MarketDeptCascaderNode[];
   }>(),
-  {
-    userId: '',
-    departmentTree: () => [],
-  },
+  { userId: '', userName: '', departmentTree: () => [] },
 );
 
 const emit = defineEmits<{
-  /** 点击 Skill 名称查看详情（沿用现有详情路由） */
   'open-skill-detail': [skillId: string];
   toast: [message: string];
 }>();
 
-/** 部门级联选中的路径段（如 ['部门1','平台产品线']），空数组表示全部 */
+type SkillRow = {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  authorId: string;
+  deptPath: string;
+  downloads: number;
+  aiScore: number | null;
+  expertScore: number | null;
+  badges: string[];
+  updatedAt: string | number;
+  commentCount: number;
+};
+
+type TaskRow = PublishTask & { ownerId: string; isOwner?: boolean };
+type TargetOrg = { orgCode: string; orgName: string; deptName: string; ownerId: string };
+type Payload = Record<string, unknown>;
+type SortOrder = 'asc' | 'desc';
+type SkillSortKey = 'downloads' | 'updatedAt' | 'aiScore' | 'finalScore';
+
+const visibleDeptPath = ref<string[]>([]);
 const selectedDeptSegments = ref<string[]>([]);
-const skillRows = ref<DeptSkillRow[]>([]);
-const publishTargetOrgs = ref<PublishTargetOrg[]>([]);
-const publishTasks = ref<PublishTask[]>([]);
+const deptReady = ref(false);
+const deptError = ref('');
+const searchKeyword = ref('');
+const appliedKeyword = ref('');
+const skillRows = ref<SkillRow[]>([]);
+const publishTasks = ref<TaskRow[]>([]);
+const publishTargetOrgs = ref<TargetOrg[]>([]);
+const activeSubTab = ref<'skills' | 'tasks'>('skills');
 const skillsLoading = ref(false);
 const tasksLoading = ref(false);
-type DeptReviewSubTab = 'skills' | 'tasks';
-const activeSubTab = ref<DeptReviewSubTab>('skills');
-
-const sortKey = ref<'downloads' | 'access' | 'aiScore' | 'expertScore'>('downloads');
-const sortOrder = ref<'desc' | 'asc'>('desc');
-const selectedSkillIds = ref<Set<string>>(new Set());
-
-/** 待发布清单分页 */
-const skillsPage = reactive({ pageNum: 1, pageSize: 10 });
-/** 发布任务清单分页 */
-const tasksPage = reactive({ pageNum: 1, pageSize: 10 });
+const skillsError = ref('');
+const tasksError = ref('');
+const skillsTotal = ref(0);
+const tasksTotal = ref(0);
+const skillsPage = ref({ pageNum: 1, pageSize: 10 });
+const tasksPage = ref({ pageNum: 1, pageSize: 10 });
+const sortKey = ref<SkillSortKey>('updatedAt');
+const sortOrder = ref<SortOrder>('desc');
+const taskStatusFilter = ref('all');
+const taskTimeSort = ref<SortOrder>('desc');
+const selectedSkillRows = ref(new Map<string, SkillRow>());
 
 const publishDialogOpen = ref(false);
-const publishTargetOrgId = ref<string>('');
+const publishTargetOrgId = ref('');
+const orgDropdownOpen = ref(false);
+const orgLoading = ref(false);
+const orgError = ref('');
 const publishing = ref(false);
-
-const taskDetailOpen = ref(false);
-const taskDetailTarget = ref<PublishTask | null>(null);
-/** 任务详情弹窗 · Skill 清单增量渲染：已渲染条数 */
-const taskSkillsVisible = ref(20);
-const TASK_SKILLS_PAGE_SIZE = 20;
-const taskSkillsScrollRef = ref<HTMLElement | null>(null);
-/** owner 审批意见输入（驳回时必填） */
-const taskApprovalInput = ref('');
-/** owner 审批处理中，防止重复提交 */
-const taskProcessing = ref(false);
-
-/** 意见列表弹窗：展示某 Skill 的全部评审意见 / 一键发布申请 */
-const commentsOpen = ref(false);
-const commentsTarget = ref<DeptSkillRow | null>(null);
+const commentsTarget = ref<SkillRow | null>(null);
+const commentItems = ref<DeptSkillCommentItem[]>([]);
+const commentsLoading = ref(false);
+const commentsError = ref('');
 const draftComment = ref('');
+const deptReplyDraft = ref<Record<string, string>>({});
 const savingComment = ref(false);
-/** 正在处理（关闭/驳回）的意见 ID */
-const processingCommentId = ref<string>('');
+const processingCommentId = ref('');
 
-const filteredSkills = computed(() => {
-  let list = [...skillRows.value];
-  const segs = selectedDeptSegments.value;
-  if (segs.length > 0) {
-    list = list.filter((row) => {
-      const parts = row.deptPath.split(' / ');
-      if (parts.length < segs.length) {
-        return false;
-      }
-      return segs.every((seg, i) => parts[i] === seg);
-    });
-  }
-  const dir = sortOrder.value === 'desc' ? -1 : 1;
-  if (sortKey.value === 'downloads') {
-    list.sort((a, b) => (a.downloads - b.downloads) * dir);
-  } else if (sortKey.value === 'access') {
-    list.sort((a, b) => (a.totalAccess - b.totalAccess) * dir);
-  } else if (sortKey.value === 'aiScore') {
-    list.sort((a, b) => ((a.aiScore ?? -1) - (b.aiScore ?? -1)) * dir);
-  } else if (sortKey.value === 'expertScore') {
-    list.sort((a, b) => ((a.expertScore ?? -1) - (b.expertScore ?? -1)) * dir);
-  }
-  return list;
-});
+const taskDetailTarget = ref<TaskRow | null>(null);
+const taskDetailLoading = ref(false);
+const taskDetailError = ref('');
+const taskApprovalInput = ref('');
+const taskProcessing = ref(false);
+const taskSkillsScrollRef = ref<HTMLElement | null>(null);
+const TASK_SKILLS_PAGE_SIZE = 20;
+const taskSkillsVisible = ref(TASK_SKILLS_PAGE_SIZE);
 
-/** 当前页的 Skill 列表 */
-const pagedSkills = computed(() => {
-  const start = (skillsPage.pageNum - 1) * skillsPage.pageSize;
-  return filteredSkills.value.slice(start, start + skillsPage.pageSize);
-});
+let departmentRequest = 0;
+let skillsRequest = 0;
+let tasksRequest = 0;
+let organizationsRequest = 0;
+let commentsRequest = 0;
+let taskDetailRequest = 0;
 
+const filteredSkills = computed(() => skillRows.value);
+const pagedSkills = computed(() => filteredSkills.value);
 const skillsTotalPages = computed(() =>
-  Math.max(1, Math.ceil(filteredSkills.value.length / skillsPage.pageSize)),
+  Math.max(1, Math.ceil(skillsTotal.value / skillsPage.value.pageSize)),
 );
-
-/** 当前页的任务列表 */
-const pagedTasks = computed(() => {
-  const start = (tasksPage.pageNum - 1) * tasksPage.pageSize;
-  return filteredTasks.value.slice(start, start + tasksPage.pageSize);
-});
-
 const tasksTotalPages = computed(() =>
-  Math.max(1, Math.ceil(filteredTasks.value.length / tasksPage.pageSize)),
+  Math.max(1, Math.ceil(tasksTotal.value / tasksPage.value.pageSize)),
 );
-
-const selectedSkills = computed(() =>
-  filteredSkills.value.filter((row) => selectedSkillIds.value.has(row.id)),
-);
-
-const selectedCount = computed(() => selectedSkills.value.length);
-
-const allFilteredSelected = computed(
+const selectedSkills = computed(() => Array.from(selectedSkillRows.value.values()));
+const selectedCount = computed(() => selectedSkillRows.value.size);
+const allPageSelected = computed(
   () =>
-    filteredSkills.value.length > 0 &&
-    filteredSkills.value.every((row) => selectedSkillIds.value.has(row.id)),
+    pagedSkills.value.length > 0 &&
+    pagedSkills.value.every((row) => selectedSkillRows.value.has(row.id)),
 );
-
-/** 发布任务清单 · 状态筛选 */
-const taskStatusFilter = ref<'all' | 'pending_owner' | 'approved' | 'rejected'>('all');
-/** 发布任务清单 · 创建时间排序 */
-const taskTimeSort = ref<'desc' | 'asc'>('desc');
-
-const filteredTasks = computed(() => {
-  let list = [...publishTasks.value];
-  if (taskStatusFilter.value !== 'all') {
-    list = list.filter((t) => t.status === taskStatusFilter.value);
-  }
-  const dir = taskTimeSort.value === 'desc' ? -1 : 1;
-  list.sort((a, b) => a.createdAt.localeCompare(b.createdAt) * dir);
-  return list;
+const somePageSelected = computed(() =>
+  pagedSkills.value.some((row) => selectedSkillRows.value.has(row.id)),
+);
+const selectedPublishOrg = computed(
+  () => publishTargetOrgs.value.find((org) => org.orgCode === publishTargetOrgId.value) ?? null,
+);
+const selectedOrgName = computed(() => selectedPublishOrg.value?.orgName ?? '请选择目标组织');
+const taskSkillsTotal = computed(() => taskDetailTarget.value?.skills.length ?? 0);
+const visibleTaskSkills = computed(
+  () => taskDetailTarget.value?.skills.slice(0, taskSkillsVisible.value) ?? [],
+);
+const taskSkillsHasMore = computed(() => taskSkillsVisible.value < taskSkillsTotal.value);
+const hasFailedTaskSkills = computed(
+  () => taskDetailTarget.value?.skills.some((skill) => skill.status === 'FAIL') === true,
+);
+const isTaskOwner = computed(() => {
+  const task = taskDetailTarget.value;
+  if (!task || !props.userId) return false;
+  const ownerId =
+    task.ownerId ||
+    publishTargetOrgs.value.find((org) => org.orgCode === task.targetOrgId)?.ownerId;
+  return task.isOwner ?? ownerId === props.userId;
 });
 
 function showToast(message: string): void {
   emit('toast', message);
 }
 
-/** 读取响应壳统一工具：成功取 data，失败返回 null */
-function readEnvelope<T>(res: any): T | null {
-  if (res && res.meta && res.meta.success && res.data != null) {
-    return res.data as T;
-  }
-  return null;
+function record(value: unknown): Payload {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Payload) : {};
 }
 
-/** 加载部门评审 Skill 列表（全量拉取后前端筛选/排序/分页） */
+function text(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+}
+
+function numeric(value: unknown): number | null {
+  return text(value).trim() && Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function dateValue(value: unknown): string | number {
+  return typeof value === 'number' ? value : text(value);
+}
+
+function pathSegments(value: unknown): string[] {
+  const segments = Array.isArray(value) ? value : text(value).split('/');
+  return segments.map((part) => text(part).trim()).filter(Boolean);
+}
+
+function assertSuccess(response: unknown, fallback: string): Payload {
+  const envelope = record(response);
+  const meta = record(envelope.meta);
+  if (meta.success !== true) throw new Error(text(meta.message) || fallback);
+  return envelope;
+}
+
+function errorText(error: unknown, fallback: string): string {
+  const response = record(record(error).response);
+  const serverMessage = text(record(record(response.data).meta).message);
+  return serverMessage || (error instanceof Error ? error.message : fallback);
+}
+
+function readPage(response: unknown, fallback: string): { records: Payload[]; total: number } {
+  const data = record(assertSuccess(response, fallback).data);
+  if (!Array.isArray(data.records)) throw new Error(fallback);
+  return { records: data.records.map(record), total: numeric(data.total) ?? data.records.length };
+}
+
+function mapSkill(item: Payload): SkillRow {
+  const reviewScore = record(item.reviewScore);
+  const opinionSummary = record(item.opinionSummary);
+  return {
+    id: text(item.skillId),
+    name: text(item.skillName),
+    version: text(item.currentVersion),
+    author: text(item.ownerName ?? item.authorName ?? item.owner ?? item.author),
+    authorId: text(item.ownerId ?? item.owner ?? item.authorId ?? item.author),
+    deptPath: pathSegments(item.ownerDept).join(' / '),
+    downloads: numeric(item.downloads ?? item.downloadCount) ?? 0,
+    aiScore: numeric(reviewScore.aiScore),
+    expertScore: numeric(reviewScore.finalScore ?? item.finalScore),
+    badges: Array.isArray(item.badgeIds) ? item.badgeIds.map(text).filter(Boolean) : [],
+    updatedAt: dateValue(item.updatedAt),
+    commentCount:
+      numeric(
+        opinionSummary.totalCount ??
+          opinionSummary.total ??
+          opinionSummary.count ??
+          item.opinionSummary,
+      ) ?? 0,
+  };
+}
+
+function mapTaskSkill(item: Payload): PublishTaskSkill {
+  return {
+    id: text(item.skillId ?? item.id),
+    name: text(item.skillName ?? item.name),
+    version: text(item.skillVersion ?? item.currentVersion ?? item.version),
+    author: text(item.owner ?? item.author),
+    authorName: text(item.ownerName ?? item.authorName),
+    status: text(item.status).toUpperCase(),
+    errorMessage: text(item.failureReason ?? item.failReason ?? item.errorMessage) || null,
+  };
+}
+
+function mapTask(item: Payload, previous?: TaskRow): TaskRow {
+  const entries = item.items ?? item.skills;
+  const skills = Array.isArray(entries)
+    ? entries.map((value) => mapTaskSkill(record(value)))
+    : (previous?.skills ?? []);
+  const isOwner = item.isTaskOwner ?? item.isOwner ?? item.canPublish;
+  return {
+    id: text(item.taskId ?? item.id) || previous?.id || '',
+    taskName: text(item.taskName) || previous?.taskName || '',
+    targetOrgId: text(item.targetOrgCode) || previous?.targetOrgId || '',
+    targetOrgName: text(item.targetOrgName ?? item.targetOrgCode) || previous?.targetOrgName || '',
+    orgOwner: text(item.orgOwnerName ?? item.orgOwner) || previous?.orgOwner || '',
+    ownerId:
+      text(item.orgOwnerId ?? item.ownerId ?? item.orgOwner ?? item.owner) ||
+      previous?.ownerId ||
+      '',
+    isOwner: typeof isOwner === 'boolean' ? isOwner : previous?.isOwner,
+    status: text(item.status).toUpperCase() || previous?.status || '',
+    skills,
+    totalCount: numeric(item.totalCount) ?? previous?.totalCount ?? skills.length,
+    createdAt: formatCommentTime(
+      dateValue(item.createdAt ?? item.createTime),
+      previous?.createdAt || '',
+    ),
+    completedAt:
+      formatCommentTime(
+        dateValue(item.completedAt ?? item.finishedAt),
+        previous?.completedAt || '',
+      ) || null,
+    creator: text(item.operator) || previous?.creator || '',
+    operatorName: text(item.operatorName) || previous?.operatorName,
+    publisher: text(item.publisher) || previous?.publisher,
+    publisherName: text(item.publisherName) || previous?.publisherName,
+    approvalComment:
+      text(item.approvalComment ?? item.rejectReason ?? item.comment) ||
+      previous?.approvalComment ||
+      null,
+  };
+}
+
+async function loadVisibleDepartment(): Promise<void> {
+  const request = ++departmentRequest;
+  deptReady.value = false;
+  deptError.value = '';
+  visibleDeptPath.value = [];
+  selectedDeptSegments.value = [];
+  if (!props.userId) return;
+  try {
+    const response = await skillBaseService.queryVisibleDepts({ userId: props.userId });
+    if (request !== departmentRequest) return;
+    const data = assertSuccess(response, '加载可见部门失败').data;
+    const entry = record(Array.isArray(data) ? data[0] : data);
+    const returnedPath = Array.isArray(data) && data.length === 0 ? undefined : data;
+    const pathValue = entry.visibleDeptPath ?? entry.deptPath ?? entry.path ?? returnedPath;
+    if (
+      typeof pathValue !== 'string' &&
+      !(Array.isArray(pathValue) && pathValue.every((part) => typeof part === 'string'))
+    ) {
+      throw new Error('可见部门数据格式不正确');
+    }
+    const path = pathSegments(pathValue);
+    if (!path.length && pathValue.length > 0) throw new Error('可见部门数据格式不正确');
+    visibleDeptPath.value = path;
+    selectedDeptSegments.value = [...path];
+    deptReady.value = true;
+  } catch (error) {
+    if (request === departmentRequest) deptError.value = errorText(error, '加载可见部门失败');
+  }
+}
+
+function guardDeptSelection(value: string[]): boolean {
+  if (!visibleDeptPath.value.every((segment, index) => segment === value[index])) {
+    showToast('请选择可查看的部门或其下级部门');
+    return false;
+  }
+  return true;
+}
+
 async function loadSkills(): Promise<void> {
+  const request = ++skillsRequest;
+  skillsError.value = '';
+  if (!props.userId || !deptReady.value || !guardDeptSelection(selectedDeptSegments.value)) {
+    skillRows.value = [];
+    skillsTotal.value = 0;
+    skillsLoading.value = false;
+    return;
+  }
   skillsLoading.value = true;
   try {
-    const res = await skillBaseService.queryDeptReviewSkills({
+    const response = await skillBaseService.queryDeptReviewSkills({
       userId: props.userId,
-      pageNum: 1,
-      pageSize: 999,
+      ...skillsPage.value,
+      deptPath: selectedDeptSegments.value.join(' / ') || undefined,
+      keyword: appliedKeyword.value || undefined,
+      sortBy: sortKey.value,
+      sortOrder: sortOrder.value,
     });
-    const list = readEnvelope<any[]>(res);
-    if (list) {
-      skillRows.value = list.map((item: any) => ({
-        ...item,
-        comments: [] as DeptSkillCommentItem[],
-      }));
-    } else {
-      // 回退默认值
-      skillRows.value = mockDeptSkills.map((row) => ({
-        ...row,
-        comments: row.comments.map((c) => ({ ...c })),
-      }));
+    if (request !== skillsRequest) return;
+    const page = readPage(response, '加载待发布清单失败');
+    skillsTotal.value = page.total;
+    skillRows.value = page.records.map(mapSkill).filter((row) => row.id);
+    if (skillsPage.value.pageNum > skillsTotalPages.value) {
+      skillsPage.value.pageNum = skillsTotalPages.value;
     }
-  } catch {
-    skillRows.value = mockDeptSkills.map((row) => ({
-      ...row,
-      comments: row.comments.map((c) => ({ ...c })),
-    }));
+  } catch (error) {
+    if (request !== skillsRequest) return;
+    skillRows.value = [];
+    skillsTotal.value = 0;
+    skillsError.value = errorText(error, '加载待发布清单失败');
   } finally {
-    skillsLoading.value = false;
+    if (request === skillsRequest) skillsLoading.value = false;
   }
 }
 
-/** 加载发布任务清单 */
 async function loadTasks(): Promise<void> {
+  const request = ++tasksRequest;
+  tasksError.value = '';
+  if (!props.userId) {
+    publishTasks.value = [];
+    tasksTotal.value = 0;
+    tasksLoading.value = false;
+    return;
+  }
   tasksLoading.value = true;
   try {
-    const res = await skillBaseService.queryDeptPublishTasks({
+    const response = await skillBaseService.queryDeptPublishTasks({
       userId: props.userId,
-      pageNum: 1,
-      pageSize: 999,
+      ...tasksPage.value,
+      status: taskStatusFilter.value === 'all' ? undefined : taskStatusFilter.value,
+      sortBy: 'createdAt',
+      sortOrder: taskTimeSort.value,
     });
-    const list = readEnvelope<any[]>(res);
-    if (list) {
-      publishTasks.value = list.map((item: any) => ({
-        id: item.id,
-        taskName: item.taskName ?? '',
-        targetOrgId: item.targetOrgId ?? '',
-        targetOrgName: item.targetOrgName ?? '',
-        orgOwner: item.orgOwner ?? '',
-        status: item.status,
-        skills: item.skills ?? [],
-        createdAt: item.createdAt ?? '',
-        completedAt: item.completedAt ?? null,
-        creator: item.creator ?? '',
-        approvalComment: item.approvalComment ?? null,
-      }));
-    } else {
-      publishTasks.value = mockPublishTasks.map((task) => ({
-        ...task,
-        skills: task.skills.map((s) => ({ ...s })),
-      }));
+    if (request !== tasksRequest) return;
+    const page = readPage(response, '加载发布任务失败');
+    tasksTotal.value = page.total;
+    publishTasks.value = page.records.map((item) => mapTask(item)).filter((task) => task.id);
+    if (tasksPage.value.pageNum > tasksTotalPages.value) {
+      tasksPage.value.pageNum = tasksTotalPages.value;
     }
-  } catch {
-    publishTasks.value = mockPublishTasks.map((task) => ({
-      ...task,
-      skills: task.skills.map((s) => ({ ...s })),
-    }));
+  } catch (error) {
+    if (request !== tasksRequest) return;
+    publishTasks.value = [];
+    tasksTotal.value = 0;
+    tasksError.value = errorText(error, '加载发布任务失败');
   } finally {
-    tasksLoading.value = false;
+    if (request === tasksRequest) tasksLoading.value = false;
   }
 }
 
-/** 加载可见组织（发布弹窗用），复用现有组织查询接口 */
-async function loadOrganizations(): Promise<void> {
-  try {
-    const res = await skillBaseService.queryOrganizationList({ userId: props.userId });
-    const list = readEnvelope<any[]>(res);
-    if (list && list.length > 0) {
-      publishTargetOrgs.value = list.map((o: any) => ({
-        id: String(o.id),
-        orgName: o.orgName ?? '',
-        owner: o.admins ?? o.owner ?? '',
-      }));
-    } else {
-      publishTargetOrgs.value = [...mockPublishTargetOrgs];
-    }
-  } catch {
-    publishTargetOrgs.value = [...mockPublishTargetOrgs];
-  }
+function onSearchKeyword(): void {
+  appliedKeyword.value = searchKeyword.value.trim();
 }
 
-onMounted(() => {
-  void loadSkills();
-  void loadTasks();
-  void loadOrganizations();
+watch([selectedDeptSegments, appliedKeyword, sortKey, sortOrder], () => {
+  skillsPage.value.pageNum = 1;
 });
 
-function toggleSkillSelection(id: string): void {
-  const next = new Set(selectedSkillIds.value);
-  if (next.has(id)) {
-    next.delete(id);
-  } else {
-    next.add(id);
-  }
-  selectedSkillIds.value = next;
+watch([selectedDeptSegments, appliedKeyword], () => selectedSkillRows.value.clear());
+
+watch(
+  [
+    () => props.userId,
+    deptReady,
+    selectedDeptSegments,
+    appliedKeyword,
+    sortKey,
+    sortOrder,
+    () => skillsPage.value.pageNum,
+    () => skillsPage.value.pageSize,
+  ],
+  () => void loadSkills(),
+);
+
+watch([taskStatusFilter, taskTimeSort], () => {
+  tasksPage.value.pageNum = 1;
+});
+
+watch(
+  [
+    activeSubTab,
+    () => props.userId,
+    taskStatusFilter,
+    taskTimeSort,
+    () => tasksPage.value.pageNum,
+    () => tasksPage.value.pageSize,
+  ],
+  () => {
+    if (activeSubTab.value === 'tasks') void loadTasks();
+  },
+);
+
+watch(
+  () => props.userId,
+  () => {
+    skillsPage.value.pageNum = 1;
+    tasksPage.value.pageNum = 1;
+    selectedSkillRows.value.clear();
+    skillRows.value = [];
+    publishTasks.value = [];
+    publishTargetOrgs.value = [];
+    skillsTotal.value = 0;
+    tasksTotal.value = 0;
+    publishDialogOpen.value = false;
+    commentsTarget.value = null;
+    taskDetailTarget.value = null;
+    ++organizationsRequest;
+    ++commentsRequest;
+    ++taskDetailRequest;
+    void loadVisibleDepartment();
+  },
+  { immediate: true },
+);
+
+function toggleSkillSelection(row: SkillRow): void {
+  if (selectedSkillRows.value.has(row.id)) selectedSkillRows.value.delete(row.id);
+  else selectedSkillRows.value.set(row.id, row);
 }
 
 function toggleSelectAll(): void {
-  if (allFilteredSelected.value) {
-    selectedSkillIds.value = new Set();
-    return;
-  }
-  selectedSkillIds.value = new Set(filteredSkills.value.map((row) => row.id));
-}
-
-/** 打开某 Skill 的意见列表弹窗，异步加载该 Skill 的全部意见 */
-async function openCommentsDialog(row: DeptSkillRow): Promise<void> {
-  commentsTarget.value = row;
-  draftComment.value = '';
-  savingComment.value = false;
-  processingCommentId.value = '';
-  commentsOpen.value = true;
-  // 异步加载意见列表
-  try {
-    const res = await skillBaseService.queryDeptSkillComments(row.id, { userId: props.userId });
-    const data = readEnvelope<any>(res);
-    if (data && Array.isArray(data.comments)) {
-      const idx = skillRows.value.findIndex((r) => r.id === row.id);
-      if (idx >= 0) {
-        skillRows.value[idx] = {
-          ...skillRows.value[idx],
-          comments: data.comments.map((c: any) => ({ ...c })) as DeptSkillCommentItem[],
-        };
-      }
-    }
-  } catch {
-    // 拉取失败保留空列表
+  const selected = allPageSelected.value;
+  for (const row of pagedSkills.value) {
+    if (selected) selectedSkillRows.value.delete(row.id);
+    else selectedSkillRows.value.set(row.id, row);
   }
 }
 
-function closeCommentsDialog(): void {
-  if (savingComment.value || processingCommentId.value) {
-    return;
-  }
-  commentsOpen.value = false;
-  commentsTarget.value = null;
-  draftComment.value = '';
-}
-
-const commentsTargetRow = computed(() => {
-  const target = commentsTarget.value;
-  if (!target) {
-    return null;
-  }
-  return skillRows.value.find((row) => row.id === target.id) ?? null;
-});
-
-/** 提交一条新的评审意见（我提交的） */
-async function submitReviewComment(): Promise<void> {
-  const target = commentsTarget.value;
-  if (!target) {
-    return;
-  }
-  const content = draftComment.value.trim();
-  if (!content) {
-    showToast('请填写评审意见内容');
-    return;
-  }
-  savingComment.value = true;
-  try {
-    const res = await skillBaseService.submitDeptSkillComment(target.id, {
-      userId: props.userId,
-      content,
-    });
-    const data = readEnvelope<any>(res);
-    const item: DeptSkillCommentItem = data?.comment
-      ? { ...data.comment }
-      : {
-          id: `cm-${Date.now()}`,
-          type: 'review',
-          submitter: props.userId,
-          submitterId: props.userId,
-          content,
-          status: 'processing',
-          createdAt: formatNow(),
-          isMine: true,
-        };
-    const idx = skillRows.value.findIndex((row) => row.id === target.id);
-    if (idx >= 0) {
-      skillRows.value[idx] = {
-        ...skillRows.value[idx],
-        comments: [...skillRows.value[idx].comments, item],
-      };
-    }
-    showToast(`已提交「${target.name}」的评审意见，已在个人发布中标记`);
-    draftComment.value = '';
-  } catch {
-    showToast('提交失败，请稍后重试');
-  } finally {
-    savingComment.value = false;
-  }
-}
-
-/** 我对自己发起的一键发布申请：关闭（撤回） */
-async function closePublishComment(item: DeptSkillCommentItem): Promise<void> {
-  if (processingCommentId.value || !item.publishTaskId) {
-    return;
-  }
-  processingCommentId.value = item.id;
-  try {
-    await skillBaseService.processDeptPublishTask(item.publishTaskId, {
-      userId: props.userId,
-      action: 'close',
-    });
-    refreshCommentStatus(item.publishTaskId, 'closed');
-    showToast('已关闭该一键发布申请');
-  } catch {
-    showToast('操作失败，请稍后重试');
-  } finally {
-    processingCommentId.value = '';
-  }
-}
-
-/** 我对自己发起的一键发布申请：驳回 */
-async function rejectPublishComment(item: DeptSkillCommentItem): Promise<void> {
-  if (processingCommentId.value || !item.publishTaskId) {
-    return;
-  }
-  processingCommentId.value = item.id;
-  try {
-    await skillBaseService.processDeptPublishTask(item.publishTaskId, {
-      userId: props.userId,
-      action: 'reject',
-      comment: '发起人驳回',
-    });
-    refreshCommentStatus(item.publishTaskId, 'rejected');
-    showToast('已驳回该一键发布申请');
-  } catch {
-    showToast('操作失败，请稍后重试');
-  } finally {
-    processingCommentId.value = '';
-  }
-}
-
-/** 按发布任务 ID 联动刷新本地 Skill 意见状态 */
-function refreshCommentStatus(taskId: string, status: DeptSkillCommentItem['status']): void {
-  for (let i = 0; i < skillRows.value.length; i += 1) {
-    const row = skillRows.value[i];
-    if (row.comments.some((c) => c.publishTaskId === taskId)) {
-      const nextComments = row.comments.map((c) =>
-        c.publishTaskId === taskId && c.type === 'publish' ? { ...c, status } : c,
-      );
-      skillRows.value[i] = { ...row, comments: nextComments };
-    }
-    if (row.publishTaskId === taskId && (status === 'closed' || status === 'rejected')) {
-      skillRows.value[i] = { ...skillRows.value[i], publishTaskId: null };
-    }
-  }
-}
-
-function commentStatusLabel(status: DeptSkillCommentItem['status']): {
-  label: string;
-  cls: string;
-} {
-  if (status === 'processing') {
-    return { label: '处理中', cls: 'st-reviewing-dev' };
-  }
-  if (status === 'closed') {
-    return { label: '已关闭', cls: 'st-neutral' };
-  }
-  return { label: '已驳回', cls: 'st-rejected-pdu' };
-}
-
-function commentTypeLabel(type: DeptSkillCommentItem['type']): string {
-  return type === 'publish' ? '一键发布申请' : '评审意见';
-}
-
-function skillCommentCount(row: DeptSkillRow): number {
-  return row.comments.length;
-}
-
-function openSkillDetail(row: DeptSkillRow): void {
+function openSkillDetail(row: SkillRow): void {
   emit('open-skill-detail', row.id);
 }
 
-/** 勋章名 → 小图标（emoji），未匹配时使用通用奖章图标 */
-const badgeIconMap: Record<string, string> = {
-  金牌: '🥇',
-  银牌: '🥈',
-  铜牌: '🥉',
-  高复用: '♻️',
-  标杆: '🎯',
-  标杆案例: '🎯',
-  推荐: '👍',
-  强推: '🔥',
-};
-
-function badgeIcon(name: string): string {
-  const key = Object.keys(badgeIconMap).find((k) => name.includes(k));
-  return key ? badgeIconMap[key]! : '🎖️';
+function formatCommentTime(value: string | number | null, fallback = '—'): string {
+  if (value == null || value === '') return fallback;
+  const timestamp = numeric(value);
+  const date = new Date(timestamp ?? value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 }
 
-function openPublishDialog(): void {
-  if (selectedCount.value === 0) {
-    showToast('请先勾选要发布的 Skill');
-    return;
-  }
-  if (publishTargetOrgs.value.length === 0) {
-    showToast('当前无可发布的组织');
-    return;
-  }
-  publishTargetOrgId.value =
-    publishTargetOrgs.value.length === 1 ? publishTargetOrgs.value[0]!.id : '';
-  publishDialogOpen.value = true;
-}
-
-function closePublishDialog(): void {
-  if (publishing.value) {
-    return;
-  }
-  publishDialogOpen.value = false;
-  publishTargetOrgId.value = '';
-}
-
-const selectedPublishOrg = computed(
-  () => publishTargetOrgs.value.find((o) => o.id === publishTargetOrgId.value) ?? null,
-);
-
-async function confirmPublish(): Promise<void> {
-  if (!selectedPublishOrg.value) {
-    showToast('请选择目标组织');
-    return;
-  }
-  publishing.value = true;
-  const org = selectedPublishOrg.value;
-  const skillIds = selectedSkills.value.map((row) => row.id);
-  try {
-    const res = await skillBaseService.createDeptPublishTask({
-      userId: props.userId,
-      targetOrgId: org.id,
-      skillIds,
-    });
-    const data = readEnvelope<any>(res);
-    const taskData = data?.task;
-    const task: PublishTask = taskData
-      ? {
-          id: taskData.id,
-          taskName: taskData.taskName ?? '',
-          targetOrgId: taskData.targetOrgId ?? org.id,
-          targetOrgName: taskData.targetOrgName ?? org.orgName,
-          orgOwner: taskData.orgOwner ?? org.owner,
-          status: taskData.status ?? 'processing',
-          skills: taskData.skills ?? [],
-          createdAt: taskData.createdAt ?? formatNow(),
-          completedAt: taskData.completedAt ?? null,
-          creator: taskData.creator ?? props.userId,
-          approvalComment: taskData.approvalComment ?? null,
-        }
-      : {
-          id: `task-${Date.now()}`,
-          taskName: `${org.orgName} · 批量发布任务（${skillIds.length} 个 Skill）`,
-          targetOrgId: org.id,
-          targetOrgName: org.orgName,
-          orgOwner: org.owner,
-          status: 'processing',
-          skills: selectedSkills.value.map((row) => ({
-            id: row.id,
-            name: row.name,
-            version: row.version,
-            author: row.author,
-          })),
-          createdAt: formatNow(),
-          completedAt: null,
-          creator: props.userId,
-          approvalComment: null,
-        };
-    publishTasks.value = [task, ...publishTasks.value];
-    // 联动更新选中 Skill 的 publishTaskId
-    for (let i = 0; i < skillRows.value.length; i += 1) {
-      if (selectedSkillIds.value.has(skillRows.value[i].id)) {
-        skillRows.value[i] = { ...skillRows.value[i], publishTaskId: task.id };
-      }
-    }
-    selectedSkillIds.value = new Set();
-    publishDialogOpen.value = false;
-    publishTargetOrgId.value = '';
-    showToast(`已创建发布任务「${task.taskName}」，已通知组织 owner ${org.owner} 确认`);
-  } catch {
-    showToast('创建发布任务失败，请稍后重试');
-  } finally {
-    publishing.value = false;
-  }
-}
-
-function openTaskDetail(task: PublishTask): void {
-  taskDetailTarget.value = task;
-  taskApprovalInput.value = '';
-  taskProcessing.value = false;
-  taskSkillsVisible.value = TASK_SKILLS_PAGE_SIZE;
-  taskDetailOpen.value = true;
-}
-
-/** 任务详情弹窗中当前已渲染的 Skill 列表 */
-const visibleTaskSkills = computed(() => {
-  const target = taskDetailTarget.value;
-  if (!target) {
-    return [];
-  }
-  return target.skills.slice(0, taskSkillsVisible.value);
-});
-
-const taskSkillsTotal = computed(() => taskDetailTarget.value?.skills.length ?? 0);
-
-const taskSkillsHasMore = computed(() => taskSkillsVisible.value < taskSkillsTotal.value);
-
-/** 滚动加载更多 Skill */
-function onTaskSkillsScroll(): void {
-  const el = taskSkillsScrollRef.value;
-  if (!el || !taskSkillsHasMore.value) {
-    return;
-  }
-  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-  if (nearBottom) {
-    taskSkillsVisible.value = Math.min(
-      taskSkillsVisible.value + TASK_SKILLS_PAGE_SIZE,
-      taskSkillsTotal.value,
-    );
-  }
-}
-
-function closeTaskDetail(): void {
-  if (taskProcessing.value) {
-    return;
-  }
-  taskDetailOpen.value = false;
-  taskDetailTarget.value = null;
-  taskApprovalInput.value = '';
-}
-
-async function processTask(
-  task: PublishTask,
-  action: 'close' | 'reject' | 'approve',
-): Promise<void> {
-  if (taskProcessing.value) {
-    return;
-  }
-  const comment = taskApprovalInput.value.trim();
-  if (action === 'reject' && !comment) {
-    showToast('请填写驳回原因');
-    return;
-  }
-  taskProcessing.value = true;
-  try {
-    const res = await skillBaseService.processDeptPublishTask(task.id, {
-      userId: props.userId,
-      action,
-      comment,
-    });
-    const data = readEnvelope<any>(res);
-    const updatedTask = data?.task;
-    const idx = publishTasks.value.findIndex((t) => t.id === task.id);
-    const nextStatus: PublishTask['status'] =
-      action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'closed';
-    const nextCommentStatus: DeptSkillCommentItem['status'] =
-      action === 'reject' ? 'rejected' : 'closed';
-    if (idx >= 0) {
-      publishTasks.value[idx] = {
-        ...publishTasks.value[idx],
-        status: updatedTask?.status ?? nextStatus,
-        completedAt: updatedTask?.completedAt ?? formatNow(),
-        approvalComment: updatedTask?.approvalComment ?? (comment || null),
-      };
-    }
-    refreshCommentStatus(task.id, nextCommentStatus);
-    showToast(
-      action === 'approve'
-        ? `任务「${task.taskName}」已确认发布到组织`
-        : action === 'reject'
-          ? `任务「${task.taskName}」已被驳回`
-          : `任务「${task.taskName}」已关闭`,
-    );
-    if (taskDetailTarget.value?.id === task.id) {
-      taskDetailTarget.value = idx >= 0 ? publishTasks.value[idx]! : null;
-    }
-  } catch {
-    showToast('操作失败，请稍后重试');
-  } finally {
-    taskProcessing.value = false;
-  }
-}
-
-function taskStatusBadge(status: PublishTask['status']): { label: string; cls: string } {
-  if (status === 'pending_owner') {
-    return { label: '等待 owner 确认', cls: 'st-reviewing-dev' };
-  }
-  if (status === 'approved') {
-    return { label: '已发布到组织', cls: 'st-published' };
-  }
-  return { label: 'owner 已驳回', cls: 'st-rejected-pdu' };
-}
-
-function formatNow(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${day} ${hh}:${mm}`;
+function badgeImageSrc(id: string): string {
+  return '/badges/' + encodeURIComponent(id) + '.png';
 }
 
 function scoreText(score: number | null): string {
   return score == null ? '—' : score.toFixed(0);
 }
 
-/** 筛选条件变化时，待发布清单回到第一页 */
-watch([() => selectedDeptSegments.value, sortKey, sortOrder], () => {
-  skillsPage.pageNum = 1;
-});
-
-/** 点击表头排序：切换字段时默认降序，已是当前字段则切换升降序 */
-function toggleSort(key: typeof sortKey.value): void {
+function toggleSort(key: SkillSortKey): void {
   if (sortKey.value === key) {
     sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc';
   } else {
@@ -689,80 +481,363 @@ function toggleSort(key: typeof sortKey.value): void {
   }
 }
 
-function sortArrow(key: typeof sortKey.value): string {
-  if (sortKey.value !== key) {
-    return '';
-  }
-  return sortOrder.value === 'desc' ? '▼' : '▲';
+function sortArrow(key: SkillSortKey): string {
+  return sortKey.value === key ? (sortOrder.value === 'desc' ? '▼' : '▲') : '';
 }
 
-/** 任务状态筛选 / 排序变化时，发布任务清单回到第一页 */
-watch([taskStatusFilter, taskTimeSort], () => {
-  tasksPage.pageNum = 1;
-});
+function updatePageSize(page: { pageNum: number; pageSize: number }, event: Event): void {
+  const size = Number((event.target as HTMLSelectElement).value);
+  if (!Number.isInteger(size) || size < 1) return;
+  page.pageSize = size;
+  page.pageNum = 1;
+}
 
-/** 筛选后的任务数量变化时（含状态被审批改变），若当前页越界则回到第一页 */
-watch(
-  () => filteredTasks.value.length,
-  () => {
-    if (tasksPage.pageNum > tasksTotalPages.value) {
-      tasksPage.pageNum = 1;
+async function loadOrganizations(selectSingle = true): Promise<void> {
+  const request = ++organizationsRequest;
+  orgLoading.value = true;
+  orgError.value = '';
+  try {
+    const response = await skillBaseService.queryReviewOrganizations({ userId: props.userId });
+    if (request !== organizationsRequest) return;
+    const data = assertSuccess(response, '加载目标组织失败').data;
+    if (!Array.isArray(data)) throw new Error('加载目标组织失败');
+    publishTargetOrgs.value = data
+      .map((value) => {
+        const org = record(value);
+        return {
+          orgCode: text(org.orgCode),
+          orgName: text(org.orgName ?? org.orgCode),
+          deptName: text(org.deptName),
+          ownerId: text(org.ownerId ?? org.owner),
+        };
+      })
+      .filter((org) => org.orgCode);
+    if (selectSingle && publishTargetOrgs.value.length === 1)
+      selectOrg(publishTargetOrgs.value[0]!);
+  } catch (error) {
+    if (request !== organizationsRequest) return;
+    publishTargetOrgs.value = [];
+    orgError.value = errorText(error, '加载目标组织失败');
+  } finally {
+    if (request === organizationsRequest) orgLoading.value = false;
+  }
+}
+
+function selectOrg(org: TargetOrg): void {
+  publishTargetOrgId.value = org.orgCode;
+  orgDropdownOpen.value = false;
+}
+
+function openPublishDialog(): void {
+  if (!selectedCount.value || !props.userId) return;
+  publishTargetOrgId.value = '';
+  orgDropdownOpen.value = false;
+  publishDialogOpen.value = true;
+  void loadOrganizations();
+}
+
+function closePublishDialog(): void {
+  if (publishing.value) return;
+  publishDialogOpen.value = false;
+  orgDropdownOpen.value = false;
+}
+
+async function confirmPublish(): Promise<void> {
+  const org = selectedPublishOrg.value;
+  const userId = props.userId;
+  if (publishing.value || !org || !selectedCount.value || !userId) return;
+  publishing.value = true;
+  try {
+    const response = await skillBaseService.createDeptPublishTask({
+      userId,
+      userName: props.userName,
+      targetOrgCode: org.orgCode,
+      items: selectedSkills.value.map((row) => ({ skillId: row.id })),
+    });
+    assertSuccess(response, '创建发布任务失败');
+    if (userId !== props.userId) return;
+    selectedSkillRows.value.clear();
+    publishDialogOpen.value = false;
+    orgDropdownOpen.value = false;
+    showToast('已创建发布任务');
+    void loadSkills();
+    if (activeSubTab.value === 'tasks') void loadTasks();
+  } catch (error) {
+    if (userId === props.userId) showToast(errorText(error, '创建发布任务失败'));
+  } finally {
+    publishing.value = false;
+  }
+}
+
+function mapComment(item: Payload): DeptSkillCommentItem {
+  const reviewer = text(item.reviewer);
+  return {
+    id: text(item.opinionId ?? item.id),
+    type: 'review',
+    content: text(item.opinion),
+    submitter: reviewer,
+    submitterName: text(item.reviewerName),
+    submitterId: reviewer,
+    createdAt: dateValue(item.createdAt),
+    status: text(item.status).toUpperCase() === 'CLOSED' ? 'closed' : 'processing',
+    isMine: reviewer === props.userId,
+    canOperate: item.canOperate === true,
+    skillVersion: text(item.skillVersion),
+    replies: Array.isArray(item.replies)
+      ? item.replies.map((value) => {
+          const reply = record(value);
+          return {
+            id: text(reply.replyId ?? reply.id),
+            replier: text(reply.replier),
+            replierName: text(reply.replierName),
+            content: text(reply.content),
+            createdAt: dateValue(reply.createdAt),
+            canDelete: reply.canDelete === true,
+          };
+        })
+      : [],
+  };
+}
+
+async function reloadComments(): Promise<void> {
+  const target = commentsTarget.value;
+  if (!target || !props.userId) return;
+  const request = ++commentsRequest;
+  commentsLoading.value = true;
+  commentsError.value = '';
+  try {
+    const response = await skillBaseService.queryDeptSkillComments(target.id, {
+      userId: props.userId,
+    });
+    if (request !== commentsRequest) return;
+    const data = readPage(response, '加载评审意见失败');
+    commentItems.value = data.records.map(mapComment).filter((item) => item.id);
+    const row = skillRows.value.find((item) => item.id === target.id);
+    if (row) row.commentCount = data.total;
+  } catch (error) {
+    if (request !== commentsRequest) return;
+    commentItems.value = [];
+    commentsError.value = errorText(error, '加载评审意见失败');
+  } finally {
+    if (request === commentsRequest) commentsLoading.value = false;
+  }
+}
+
+function openCommentsDialog(row: SkillRow): void {
+  commentsTarget.value = row;
+  commentItems.value = [];
+  draftComment.value = '';
+  deptReplyDraft.value = {};
+  void reloadComments();
+}
+
+function closeCommentsDialog(): void {
+  if (savingComment.value || processingCommentId.value) return;
+  ++commentsRequest;
+  commentsTarget.value = null;
+}
+
+async function submitReviewComment(): Promise<void> {
+  const target = commentsTarget.value;
+  const opinion = draftComment.value.trim();
+  const userId = props.userId;
+  if (!target || !opinion || !userId || savingComment.value || processingCommentId.value) return;
+  savingComment.value = true;
+  try {
+    const response = await skillBaseService.submitDeptSkillComment(target.id, {
+      userId,
+      userName: props.userName,
+      opinion,
+      version: target.version,
+    });
+    assertSuccess(response, '提交意见失败');
+    if (target !== commentsTarget.value || userId !== props.userId) return;
+    draftComment.value = '';
+    showToast('意见已提交');
+    await reloadComments();
+  } catch (error) {
+    if (target === commentsTarget.value) showToast(errorText(error, '提交意见失败'));
+  } finally {
+    savingComment.value = false;
+  }
+}
+
+async function updateComment(
+  item: DeptSkillCommentItem,
+  operation: () => Promise<unknown>,
+  successMessage: string,
+): Promise<void> {
+  const target = commentsTarget.value;
+  if (!target || savingComment.value || processingCommentId.value) return;
+  processingCommentId.value = item.id;
+  try {
+    assertSuccess(await operation(), '操作失败，请稍后重试');
+    if (target !== commentsTarget.value) return;
+    delete deptReplyDraft.value[item.id];
+    showToast(successMessage);
+    await reloadComments();
+  } catch (error) {
+    if (target === commentsTarget.value) showToast(errorText(error, '操作失败，请稍后重试'));
+  } finally {
+    processingCommentId.value = '';
+  }
+}
+
+function closeComment(item: DeptSkillCommentItem): void {
+  if (!item.canOperate || item.status === 'closed') return;
+  void updateComment(
+    item,
+    () => skillBaseService.closeDeptSkillComment(item.id, props.userId),
+    '意见已关闭',
+  );
+}
+
+function deleteComment(item: DeptSkillCommentItem): void {
+  if (!item.isMine) return;
+  void updateComment(
+    item,
+    () => skillBaseService.deleteDeptSkillComment(item.id, props.userId),
+    '意见已删除',
+  );
+}
+
+function submitReply(item: DeptSkillCommentItem): void {
+  const content = deptReplyDraft.value[item.id]?.trim();
+  if (!item.canOperate || item.status === 'closed' || !content) return;
+  void updateComment(
+    item,
+    () => skillBaseService.addDeptSkillReply(item.id, props.userId, props.userName, content),
+    '回复已提交',
+  );
+}
+
+function deleteReply(
+  item: DeptSkillCommentItem,
+  reply: DeptSkillCommentItem['replies'][number],
+): void {
+  if (!reply.canDelete) return;
+  void updateComment(
+    item,
+    () => skillBaseService.deleteDeptSkillReply(item.id, reply.id, props.userId),
+    '回复已删除',
+  );
+}
+
+async function openTaskDetail(task: TaskRow): Promise<void> {
+  const request = ++taskDetailRequest;
+  taskDetailTarget.value = task;
+  taskDetailLoading.value = true;
+  taskDetailError.value = '';
+  taskApprovalInput.value = '';
+  taskSkillsVisible.value = TASK_SKILLS_PAGE_SIZE;
+  try {
+    const response = await skillBaseService.queryDeptPublishTaskDetail(task.id, {
+      userId: props.userId,
+    });
+    if (request !== taskDetailRequest) return;
+    const data = record(assertSuccess(response, '加载任务详情失败').data);
+    const detail = record(data.task ?? data);
+    if (!Object.keys(detail).length) throw new Error('任务详情格式不正确');
+    const nextTask = mapTask({ ...detail, items: data.items ?? detail.items }, task);
+    taskDetailTarget.value = nextTask;
+    if (nextTask.isOwner === undefined && !nextTask.ownerId && !publishTargetOrgs.value.length) {
+      await loadOrganizations(false);
     }
-  },
-);
-
-function toggleTaskTimeSort(): void {
-  taskTimeSort.value = taskTimeSort.value === 'desc' ? 'asc' : 'desc';
-}
-
-function goPrevSkillsPage(): void {
-  if (skillsPage.pageNum > 1) {
-    skillsPage.pageNum -= 1;
+  } catch (error) {
+    if (request === taskDetailRequest) taskDetailError.value = errorText(error, '加载任务详情失败');
+  } finally {
+    if (request === taskDetailRequest) taskDetailLoading.value = false;
   }
 }
 
-function goNextSkillsPage(): void {
-  if (skillsPage.pageNum < skillsTotalPages.value) {
-    skillsPage.pageNum += 1;
+function closeTaskDetail(): void {
+  if (taskProcessing.value) return;
+  ++taskDetailRequest;
+  taskDetailTarget.value = null;
+}
+
+function onTaskSkillsScroll(): void {
+  const element = taskSkillsScrollRef.value;
+  if (!element || !taskSkillsHasMore.value) return;
+  if (element.scrollHeight - element.scrollTop - element.clientHeight < 60) {
+    taskSkillsVisible.value += TASK_SKILLS_PAGE_SIZE;
   }
 }
 
-function onSkillsPageSizeChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
-  if (Number.isFinite(value) && value > 0) {
-    skillsPage.pageSize = value;
-    skillsPage.pageNum = 1;
+async function processTask(task: TaskRow, action: 'reject' | 'approve'): Promise<void> {
+  const userId = props.userId;
+  if (!userId || !isTaskOwner.value || task.status !== 'PRE_SUBMIT' || taskProcessing.value) return;
+  const comment = taskApprovalInput.value.trim();
+  if (action === 'reject' && !comment) {
+    showToast('请填写驳回原因');
+    return;
+  }
+  taskProcessing.value = true;
+  try {
+    const response = await skillBaseService.publishDeptTask(task.id, {
+      userId,
+      userName: props.userName,
+      status: action === 'approve' ? '' : 'REJECTED',
+      comment,
+    });
+    assertSuccess(response, '操作失败，请稍后重试');
+    if (userId !== props.userId) return;
+    taskDetailTarget.value = null;
+    showToast(action === 'approve' ? '已确认发布到组织' : '发布任务已驳回');
+    void loadTasks();
+  } catch (error) {
+    if (userId === props.userId) showToast(errorText(error, '操作失败，请稍后重试'));
+  } finally {
+    taskProcessing.value = false;
   }
 }
 
-function goPrevTasksPage(): void {
-  if (tasksPage.pageNum > 1) {
-    tasksPage.pageNum -= 1;
+async function retryTask(task: TaskRow): Promise<void> {
+  const userId = props.userId;
+  if (!userId || !isTaskOwner.value || !hasFailedTaskSkills.value || taskProcessing.value) return;
+  taskProcessing.value = true;
+  try {
+    assertSuccess(
+      await skillBaseService.retryDeptTaskFailedItems(task.id, {
+        userId,
+        userName: props.userName,
+      }),
+      '重试失败，请稍后再试',
+    );
+    if (userId !== props.userId) return;
+    showToast('已提交失败项重试');
+    await openTaskDetail(task);
+    void loadTasks();
+  } catch (error) {
+    if (userId === props.userId) showToast(errorText(error, '重试失败，请稍后再试'));
+  } finally {
+    taskProcessing.value = false;
   }
 }
 
-function goNextTasksPage(): void {
-  if (tasksPage.pageNum < tasksTotalPages.value) {
-    tasksPage.pageNum += 1;
-  }
+const taskStatusLabels: Record<string, { label: string; cls: string }> = {
+  PRE_SUBMIT: { label: '等待 owner 确认', cls: 'st-reviewing-dev' },
+  PROCESSING: { label: '发布中', cls: 'st-reviewing-dev' },
+  SUCCESS: { label: '已发布到组织', cls: 'st-published' },
+  FAIL: { label: '发布失败', cls: 'st-rejected-pdu' },
+  PARTIAL_SUCCESS: { label: '部分发布成功', cls: 'st-reviewing-dev' },
+  REJECTED: { label: 'owner 已驳回', cls: 'st-rejected-pdu' },
+};
+
+function taskStatusBadge(status: string): { label: string; cls: string } {
+  return taskStatusLabels[status] ?? { label: status || '—', cls: 'st-neutral' };
 }
 
-function onTasksPageSizeChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
-  if (Number.isFinite(value) && value > 0) {
-    tasksPage.pageSize = value;
-    tasksPage.pageNum = 1;
-  }
+function taskCompletionTime(task: TaskRow): string {
+  return task.status === 'PRE_SUBMIT' || task.status === 'PROCESSING'
+    ? '—'
+    : task.completedAt || '—';
 }
 </script>
 
 <template>
   <section class="dept-review">
-    <p class="dept-review-desc">
-      浏览看管部门下的个人级 Skill，填写评审意见后一键发布到组织，并跟踪发布任务审批进度。
-    </p>
-
-    <div class="dept-review-subtabs" role="tablist" aria-label="部门评审分区">
+    <div class="dept-review-subtabs" role="tablist" aria-label="个人级管理分区">
       <button
         type="button"
         class="mini-tab"
@@ -793,8 +868,26 @@ function onTasksPageSizeChange(event: Event): void {
             :tree="props.departmentTree"
             :max-level="6"
             all-label="全部部门"
-            aria-label="部门评审 · 部门级联筛选"
+            aria-label="个人级管理部门筛选"
+            selection-mode="confirm"
+            permission-mode="review-center"
+            :permission-path="visibleDeptPath"
+            :before-done="guardDeptSelection"
+            clear-behavior="reset"
+            :clear-value="visibleDeptPath"
+            clear-text="重置部门"
+            :disabled="!deptReady"
           />
+          <form class="dept-search" role="search" @submit.prevent="onSearchKeyword">
+            <input
+              v-model="searchKeyword"
+              type="search"
+              aria-label="搜索 Skill"
+              placeholder="搜索 Skill"
+              :disabled="!deptReady"
+            />
+            <button type="submit" class="btn outline sm" :disabled="!deptReady">搜索</button>
+          </form>
         </div>
         <div class="dept-publish-wrap">
           <button
@@ -815,8 +908,10 @@ function onTasksPageSizeChange(event: Event): void {
               <th class="col-check">
                 <input
                   type="checkbox"
-                  :checked="allFilteredSelected"
-                  :indeterminate.prop="selectedCount > 0 && !allFilteredSelected"
+                  aria-label="选择当前页全部 Skill"
+                  :checked="allPageSelected"
+                  :indeterminate.prop="somePageSelected && !allPageSelected"
+                  :disabled="skillsLoading || !pagedSkills.length"
                   @change="toggleSelectAll"
                 />
               </th>
@@ -827,14 +922,14 @@ function onTasksPageSizeChange(event: Event): void {
               <th class="col-dl th-sortable" @click="toggleSort('downloads')">
                 下载量<span class="th-sort-arrow">{{ sortArrow('downloads') }}</span>
               </th>
-              <th class="col-access th-sortable" @click="toggleSort('access')">
-                调用量<span class="th-sort-arrow">{{ sortArrow('access') }}</span>
+              <th class="col-updated th-sortable" @click="toggleSort('updatedAt')">
+                更新时间<span class="th-sort-arrow">{{ sortArrow('updatedAt') }}</span>
               </th>
               <th class="col-ai th-sortable" @click="toggleSort('aiScore')">
                 AI评分<span class="th-sort-arrow">{{ sortArrow('aiScore') }}</span>
               </th>
-              <th class="col-expert th-sortable" @click="toggleSort('expertScore')">
-                专家评分<span class="th-sort-arrow">{{ sortArrow('expertScore') }}</span>
+              <th class="col-expert th-sortable" @click="toggleSort('finalScore')">
+                专家评分<span class="th-sort-arrow">{{ sortArrow('finalScore') }}</span>
               </th>
               <th class="col-badge">勋章</th>
               <th class="col-comment">评审意见</th>
@@ -842,26 +937,42 @@ function onTasksPageSizeChange(event: Event): void {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in pagedSkills" :key="row.id" class="dept-skill-row">
+            <tr
+              v-for="row in skillsLoading ? [] : pagedSkills"
+              :key="row.id"
+              class="dept-skill-row"
+            >
               <td class="col-check-td" @click.stop>
                 <input
                   type="checkbox"
-                  :checked="selectedSkillIds.has(row.id)"
-                  @change="toggleSkillSelection(row.id)"
+                  :aria-label="`选择 ${row.name}`"
+                  :checked="selectedSkillRows.has(row.id)"
+                  @change="toggleSkillSelection(row)"
                 />
               </td>
               <td>
-                <strong class="skill-name skill-name-link" @click="openSkillDetail(row)">
+                <button
+                  type="button"
+                  class="skill-name skill-name-link"
+                  @click="openSkillDetail(row)"
+                >
                   {{ row.name }}
-                </strong>
+                </button>
               </td>
-              <td class="cell-sub" :title="row.deptPath">{{ row.deptPath.split(' / ').pop() }}</td>
-              <td class="cell-sub">{{ row.author }}</td>
+              <td class="cell-sub" :title="row.deptPath">
+                {{ row.deptPath.split(' / ').pop() || '—' }}
+              </td>
+              <td class="cell-sub" :title="row.authorId">
+                {{ row.author || row.authorId || '—' }}
+                <small v-if="row.author && row.authorId && row.author !== row.authorId">{{
+                  row.authorId
+                }}</small>
+              </td>
               <td>
                 <div class="cell-main cell-main-plain">{{ row.version }}</div>
               </td>
               <td class="num">{{ row.downloads.toLocaleString('zh-CN') }}</td>
-              <td class="num">{{ row.totalAccess.toLocaleString('zh-CN') }}</td>
+              <td class="cell-sub">{{ formatCommentTime(row.updatedAt) }}</td>
               <td class="num" :class="{ muted: row.aiScore == null }">
                 {{ scoreText(row.aiScore) }}
               </td>
@@ -871,25 +982,30 @@ function onTasksPageSizeChange(event: Event): void {
               <td>
                 <div class="badge-cell">
                   <span v-if="row.badges.length === 0" class="muted">—</span>
-                  <span v-for="b in row.badges" :key="b" class="dept-badge-icon" :title="b">{{
-                    badgeIcon(b)
-                  }}</span>
+                  <img
+                    v-for="id in row.badges"
+                    :key="id"
+                    class="dept-badge-icon"
+                    :src="badgeImageSrc(id)"
+                    :alt="id"
+                    :title="id"
+                  />
                 </div>
               </td>
               <td class="col-comment-td" @click.stop>
                 <button
                   type="button"
                   class="dept-comment-count"
-                  :class="{ 'has-comments': skillCommentCount(row) > 0 }"
+                  :class="{ 'has-comments': row.commentCount > 0 }"
                   :title="
-                    skillCommentCount(row) > 0
-                      ? `共 ${skillCommentCount(row)} 条意见，点击查看`
+                    row.commentCount > 0
+                      ? `共 ${row.commentCount} 条意见，点击查看`
                       : '点击添加评审意见'
                   "
                   @click="openCommentsDialog(row)"
                 >
                   <span class="dept-comment-icon" aria-hidden="true">💬</span>
-                  <span class="dept-comment-num">{{ skillCommentCount(row) }}</span>
+                  <span class="dept-comment-num">{{ row.commentCount }}</span>
                 </button>
               </td>
               <td class="col-ops-td" @click.stop>
@@ -910,20 +1026,45 @@ function onTasksPageSizeChange(event: Event): void {
                 </button>
               </td>
             </tr>
-            <tr v-if="filteredSkills.length === 0">
-              <td colspan="12" class="empty-row">暂无符合条件的 Skill</td>
+            <tr
+              v-if="
+                deptError ||
+                skillsError ||
+                (props.userId && (!deptReady || skillsLoading)) ||
+                pagedSkills.length === 0
+              "
+            >
+              <td colspan="12" class="empty-row">
+                <template v-if="deptError || skillsError">
+                  <span role="alert">{{ deptError || skillsError }}</span>
+                  <button
+                    type="button"
+                    class="mini dept-retry"
+                    @click="deptError ? loadVisibleDepartment() : loadSkills()"
+                  >
+                    重试
+                  </button>
+                </template>
+                <template v-else-if="props.userId && (!deptReady || skillsLoading)"
+                  >加载中…</template
+                >
+                <template v-else>暂无符合条件的 Skill</template>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="dept-pagination">
         <span class="dept-pagination-info">
-          共 {{ filteredSkills.length }} 条 · 第 {{ skillsPage.pageNum }} /
-          {{ skillsTotalPages }} 页
+          共 {{ skillsTotal }} 条 · 第 {{ skillsPage.pageNum }} / {{ skillsTotalPages }} 页
         </span>
         <label class="dept-pagination-size">
           每页
-          <select :value="skillsPage.pageSize" @change="onSkillsPageSizeChange">
+          <select
+            :value="skillsPage.pageSize"
+            :disabled="!deptReady || skillsLoading"
+            @change="updatePageSize(skillsPage, $event)"
+          >
             <option :value="10">10</option>
             <option :value="20">20</option>
             <option :value="50">50</option>
@@ -934,16 +1075,16 @@ function onTasksPageSizeChange(event: Event): void {
           <button
             type="button"
             class="mini"
-            :disabled="skillsPage.pageNum <= 1"
-            @click="goPrevSkillsPage"
+            :disabled="skillsLoading || skillsPage.pageNum <= 1"
+            @click="skillsPage.pageNum -= 1"
           >
             上一页
           </button>
           <button
             type="button"
             class="mini"
-            :disabled="skillsPage.pageNum >= skillsTotalPages"
-            @click="goNextSkillsPage"
+            :disabled="skillsLoading || skillsPage.pageNum >= skillsTotalPages"
+            @click="skillsPage.pageNum += 1"
           >
             下一页
           </button>
@@ -970,12 +1111,15 @@ function onTasksPageSizeChange(event: Event): void {
                 状态
                 <select v-model="taskStatusFilter" class="th-filter-select" @click.stop>
                   <option value="all">全部</option>
-                  <option value="pending_owner">等待 owner 确认</option>
-                  <option value="approved">已发布到组织</option>
-                  <option value="rejected">owner 已驳回</option>
+                  <option v-for="(status, key) in taskStatusLabels" :key="key" :value="key">
+                    {{ status.label }}
+                  </option>
                 </select>
               </th>
-              <th class="th-sortable" @click="toggleTaskTimeSort">
+              <th
+                class="th-sortable"
+                @click="taskTimeSort = taskTimeSort === 'desc' ? 'asc' : 'desc'"
+              >
                 创建时间
                 <span class="th-sort-arrow">{{ taskTimeSort === 'desc' ? '▼' : '▲' }}</span>
               </th>
@@ -984,19 +1128,23 @@ function onTasksPageSizeChange(event: Event): void {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="task in pagedTasks" :key="task.id" class="dept-task-row">
+            <tr
+              v-for="task in tasksLoading ? [] : publishTasks"
+              :key="task.id"
+              class="dept-task-row"
+            >
               <td>
                 <strong>{{ task.targetOrgName }}</strong>
               </td>
-              <td>{{ task.creator }}</td>
-              <td class="num">{{ task.skills.length }}</td>
+              <td :title="task.creator">{{ task.operatorName || task.creator || '—' }}</td>
+              <td class="num">{{ task.totalCount }}</td>
               <td>
                 <span class="st" :class="taskStatusBadge(task.status).cls">
                   {{ taskStatusBadge(task.status).label }}
                 </span>
               </td>
               <td>{{ task.createdAt }}</td>
-              <td>{{ task.completedAt ?? '—' }}</td>
+              <td>{{ taskCompletionTime(task) }}</td>
               <td class="col-ops-td">
                 <button
                   type="button"
@@ -1015,19 +1163,30 @@ function onTasksPageSizeChange(event: Event): void {
                 </button>
               </td>
             </tr>
-            <tr v-if="filteredTasks.length === 0">
-              <td colspan="7" class="empty-row">暂无符合条件的发布任务</td>
+            <tr v-if="tasksError || tasksLoading || publishTasks.length === 0">
+              <td colspan="7" class="empty-row">
+                <template v-if="tasksError">
+                  <span role="alert">{{ tasksError }}</span>
+                  <button type="button" class="mini dept-retry" @click="loadTasks">重试</button>
+                </template>
+                <template v-else-if="tasksLoading">加载中…</template>
+                <template v-else>暂无符合条件的发布任务</template>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <div class="dept-pagination">
         <span class="dept-pagination-info">
-          共 {{ filteredTasks.length }} 条 · 第 {{ tasksPage.pageNum }} / {{ tasksTotalPages }} 页
+          共 {{ tasksTotal }} 条 · 第 {{ tasksPage.pageNum }} / {{ tasksTotalPages }} 页
         </span>
         <label class="dept-pagination-size">
           每页
-          <select :value="tasksPage.pageSize" @change="onTasksPageSizeChange">
+          <select
+            :value="tasksPage.pageSize"
+            :disabled="tasksLoading"
+            @change="updatePageSize(tasksPage, $event)"
+          >
             <option :value="10">10</option>
             <option :value="20">20</option>
             <option :value="50">50</option>
@@ -1038,16 +1197,16 @@ function onTasksPageSizeChange(event: Event): void {
           <button
             type="button"
             class="mini"
-            :disabled="tasksPage.pageNum <= 1"
-            @click="goPrevTasksPage"
+            :disabled="tasksLoading || tasksPage.pageNum <= 1"
+            @click="tasksPage.pageNum -= 1"
           >
             上一页
           </button>
           <button
             type="button"
             class="mini"
-            :disabled="tasksPage.pageNum >= tasksTotalPages"
-            @click="goNextTasksPage"
+            :disabled="tasksLoading || tasksPage.pageNum >= tasksTotalPages"
+            @click="tasksPage.pageNum += 1"
           >
             下一页
           </button>
@@ -1058,7 +1217,7 @@ function onTasksPageSizeChange(event: Event): void {
     <Teleport to="body">
       <div
         v-if="publishDialogOpen"
-        class="overlay"
+        class="overlay dept-overlay"
         role="presentation"
         @click.self="closePublishDialog"
       >
@@ -1084,33 +1243,39 @@ function onTasksPageSizeChange(event: Event): void {
             已勾选 <b>{{ selectedCount }}</b> 个 Skill，将创建发布任务并通知组织 owner 确认。
           </p>
           <div class="admin-form">
-            <div
-              v-if="publishTargetOrgs.length > 1"
-              class="dept-org-list"
-              role="radiogroup"
-              aria-label="目标组织"
-            >
-              <label
-                v-for="org in publishTargetOrgs"
-                :key="org.id"
-                class="dept-org-radio"
-                :class="{ on: publishTargetOrgId === org.id }"
+            <div class="dept-org-dropdown" @keydown.esc.stop="orgDropdownOpen = false">
+              <span id="dept-target-org-label">目标组织</span>
+              <button
+                type="button"
+                class="dept-org-trigger"
+                :aria-expanded="orgDropdownOpen"
+                aria-labelledby="dept-target-org-label dept-target-org-value"
+                :disabled="publishing || orgLoading || publishTargetOrgs.length === 0"
+                @click="orgDropdownOpen = !orgDropdownOpen"
               >
-                <input
-                  v-model="publishTargetOrgId"
-                  type="radio"
-                  :value="org.id"
-                  :disabled="publishing"
-                />
-                <span class="dept-org-main">
-                  <strong>{{ org.orgName }}</strong>
-                  <span class="dept-org-owner">owner：{{ org.owner }}</span>
-                </span>
-              </label>
-            </div>
-            <div v-else-if="publishTargetOrgs.length === 1" class="dept-org-single">
-              默认选中唯一组织：<strong>{{ publishTargetOrgs[0].orgName }}</strong>
-              <span class="dept-org-owner">（owner：{{ publishTargetOrgs[0].owner }}）</span>
+                <span id="dept-target-org-value">{{ selectedOrgName }}</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              <ul v-if="orgDropdownOpen" class="dept-org-options">
+                <li v-for="org in publishTargetOrgs" :key="org.orgCode">
+                  <button
+                    type="button"
+                    :aria-pressed="publishTargetOrgId === org.orgCode"
+                    @click="selectOrg(org)"
+                  >
+                    <strong>{{ org.orgName }}</strong>
+                    <small v-if="org.deptName">{{ org.deptName }}</small>
+                  </button>
+                </li>
+              </ul>
+              <p v-if="orgLoading" role="status" class="dept-org-message">正在加载目标组织…</p>
+              <p v-else-if="orgError" role="alert" class="dept-org-message">
+                {{ orgError }}
+                <button type="button" class="mini dept-retry" @click="loadOrganizations()">
+                  重试
+                </button>
+              </p>
+              <p v-else-if="!publishTargetOrgs.length" class="dept-org-message">暂无可发布的组织</p>
             </div>
             <div class="dept-publish-skills">
               <div class="dept-publish-skills-title">本次发布的 Skill：</div>
@@ -1137,7 +1302,7 @@ function onTasksPageSizeChange(event: Event): void {
             <button
               type="button"
               class="btn primary sm"
-              :disabled="publishing || !selectedPublishOrg"
+              :disabled="publishing || orgLoading || !selectedPublishOrg || !selectedCount"
               @click="confirmPublish"
             >
               {{ publishing ? '提交中…' : '创建任务并通知 owner' }}
@@ -1149,8 +1314,8 @@ function onTasksPageSizeChange(event: Event): void {
 
     <Teleport to="body">
       <div
-        v-if="commentsOpen && commentsTargetRow"
-        class="overlay"
+        v-if="commentsTarget"
+        class="overlay dept-overlay"
         role="presentation"
         @click.self="closeCommentsDialog"
       >
@@ -1161,7 +1326,7 @@ function onTasksPageSizeChange(event: Event): void {
           aria-labelledby="dept-comments-title"
         >
           <div class="v-head">
-            <strong id="dept-comments-title">评审意见 · {{ commentsTargetRow.name }}</strong>
+            <strong id="dept-comments-title">评审意见 · {{ commentsTarget.name }}</strong>
             <button
               type="button"
               class="close-x"
@@ -1173,54 +1338,113 @@ function onTasksPageSizeChange(event: Event): void {
             </button>
           </div>
           <p class="v-sub">
-            {{ commentsTargetRow.version }} · {{ commentsTargetRow.author }} ·
-            {{ commentsTargetRow.deptPath }}
+            {{ commentsTarget.version }} · {{ commentsTarget.author || commentsTarget.authorId }} ·
+            {{ commentsTarget.deptPath }}
           </p>
 
           <div class="dept-comments-list">
             <div
-              v-for="item in commentsTargetRow.comments"
+              v-for="item in commentItems"
               :key="item.id"
               class="dept-comment-item"
               :class="{ mine: item.isMine }"
             >
               <div class="dept-comment-head">
-                <span class="dept-comment-type" :class="item.type">{{
-                  commentTypeLabel(item.type)
+                <strong class="dept-comment-submitter">{{
+                  item.submitterName || item.submitterId
+                }}</strong>
+                <span v-if="item.submitterName && item.submitterId" class="muted">{{
+                  item.submitterId
                 }}</span>
-                <strong class="dept-comment-submitter">{{ item.submitter }}</strong>
-                <span class="st" :class="commentStatusLabel(item.status).cls">
-                  {{ commentStatusLabel(item.status).label }}
+                <span v-if="item.skillVersion" class="dept-comment-version">{{
+                  item.skillVersion
+                }}</span>
+                <span
+                  class="st"
+                  :class="item.status === 'closed' ? 'st-neutral' : 'st-reviewing-dev'"
+                >
+                  {{ item.status === 'closed' ? '已关闭' : '处理中' }}
                 </span>
-                <span class="dept-comment-time muted">{{ item.createdAt }}</span>
+                <span class="dept-comment-time muted">{{ formatCommentTime(item.createdAt) }}</span>
               </div>
               <p class="dept-comment-content">{{ item.content }}</p>
+              <ul v-if="item.replies.length" class="dept-reply-list">
+                <li v-for="reply in item.replies" :key="reply.id" class="dept-reply">
+                  <div class="dept-comment-head">
+                    <strong>{{ reply.replierName || reply.replier }}</strong>
+                    <span v-if="reply.replierName && reply.replier" class="muted">{{
+                      reply.replier
+                    }}</span>
+                    <span class="dept-comment-time muted">{{
+                      formatCommentTime(reply.createdAt)
+                    }}</span>
+                    <button
+                      v-if="reply.canDelete"
+                      type="button"
+                      class="btn danger sm"
+                      :disabled="!!processingCommentId || savingComment"
+                      @click="deleteReply(item, reply)"
+                    >
+                      删除回复
+                    </button>
+                  </div>
+                  <p class="dept-comment-content">{{ reply.content }}</p>
+                </li>
+              </ul>
+              <form
+                v-if="item.canOperate && item.status !== 'closed'"
+                class="dept-reply-form"
+                @submit.prevent="submitReply(item)"
+              >
+                <input
+                  v-model="deptReplyDraft[item.id]"
+                  type="text"
+                  aria-label="回复意见"
+                  placeholder="回复意见"
+                  :disabled="!!processingCommentId || savingComment"
+                />
+                <button
+                  type="submit"
+                  class="btn outline sm"
+                  :disabled="
+                    !!processingCommentId || savingComment || !deptReplyDraft[item.id]?.trim()
+                  "
+                >
+                  回复
+                </button>
+              </form>
               <div
-                v-if="item.isMine && item.type === 'publish' && item.status === 'processing'"
+                v-if="item.isMine || (item.canOperate && item.status !== 'closed')"
                 class="dept-comment-ops"
               >
                 <button
+                  v-if="item.canOperate && item.status !== 'closed'"
                   type="button"
                   class="btn outline sm"
-                  :disabled="!!processingCommentId"
-                  @click="closePublishComment(item)"
+                  :disabled="!!processingCommentId || savingComment"
+                  @click="closeComment(item)"
                 >
-                  关闭
+                  关闭意见
                 </button>
                 <button
+                  v-if="item.isMine"
                   type="button"
                   class="btn danger sm"
-                  :disabled="!!processingCommentId"
-                  @click="rejectPublishComment(item)"
+                  :disabled="!!processingCommentId || savingComment"
+                  @click="deleteComment(item)"
                 >
-                  驳回
+                  删除意见
                 </button>
               </div>
             </div>
-            <div
-              v-if="commentsTargetRow.comments.length === 0"
-              class="empty-row dept-comments-empty"
-            >
+            <div v-if="commentsLoading" class="empty-row dept-comments-empty" role="status">
+              正在加载意见…
+            </div>
+            <div v-else-if="commentsError" class="empty-row dept-comments-empty" role="alert">
+              {{ commentsError }}
+              <button type="button" class="mini dept-retry" @click="reloadComments">重试</button>
+            </div>
+            <div v-else-if="!commentItems.length" class="empty-row dept-comments-empty">
               暂无意见
             </div>
           </div>
@@ -1234,14 +1458,14 @@ function onTasksPageSizeChange(event: Event): void {
               v-model="draftComment"
               class="admin-textarea"
               rows="4"
-              :disabled="savingComment"
+              :disabled="savingComment || !!processingCommentId"
               placeholder="对该 Skill 的评审意见"
             />
             <div class="v-actions">
               <button
                 type="button"
                 class="btn outline sm"
-                :disabled="savingComment"
+                :disabled="savingComment || !!processingCommentId"
                 @click="closeCommentsDialog"
               >
                 关闭
@@ -1249,7 +1473,7 @@ function onTasksPageSizeChange(event: Event): void {
               <button
                 type="button"
                 class="btn primary sm"
-                :disabled="savingComment || !draftComment.trim()"
+                :disabled="savingComment || !!processingCommentId || !draftComment.trim()"
                 @click="submitReviewComment"
               >
                 {{ savingComment ? '提交中…' : '提交意见' }}
@@ -1262,8 +1486,8 @@ function onTasksPageSizeChange(event: Event): void {
 
     <Teleport to="body">
       <div
-        v-if="taskDetailOpen && taskDetailTarget"
-        class="overlay"
+        v-if="taskDetailTarget"
+        class="overlay dept-overlay"
         role="presentation"
         @click.self="closeTaskDetail"
       >
@@ -1285,105 +1509,146 @@ function onTasksPageSizeChange(event: Event): void {
               ×
             </button>
           </div>
-          <p class="v-sub">{{ taskDetailTarget.taskName }}</p>
-          <div class="dept-task-detail-grid">
-            <div>
-              <span class="muted">目标组织</span
-              ><strong>{{ taskDetailTarget.targetOrgName }}</strong>
+          <p v-if="taskDetailTarget.taskName" class="v-sub">{{ taskDetailTarget.taskName }}</p>
+          <p v-if="taskDetailLoading" role="status">正在加载任务详情…</p>
+          <p v-else-if="taskDetailError" role="alert">
+            {{ taskDetailError }}
+            <button type="button" class="mini dept-retry" @click="openTaskDetail(taskDetailTarget)">
+              重试
+            </button>
+          </p>
+          <template v-else>
+            <div class="dept-task-detail-grid">
+              <div>
+                <span class="muted">目标组织</span
+                ><strong>{{ taskDetailTarget.targetOrgName }}</strong>
+              </div>
+              <div>
+                <span class="muted">发起人</span>
+                <strong :title="taskDetailTarget.creator">{{
+                  taskDetailTarget.operatorName || taskDetailTarget.creator || '—'
+                }}</strong>
+              </div>
+              <div v-if="taskDetailTarget.publisher || taskDetailTarget.publisherName">
+                <span class="muted">操作人</span>
+                <strong :title="taskDetailTarget.publisher">{{
+                  taskDetailTarget.publisherName || taskDetailTarget.publisher
+                }}</strong>
+              </div>
+              <div>
+                <span class="muted">状态</span>
+                <strong>
+                  <span class="st" :class="taskStatusBadge(taskDetailTarget.status).cls">
+                    {{ taskStatusBadge(taskDetailTarget.status).label }}
+                  </span>
+                </strong>
+              </div>
+              <div>
+                <span class="muted">创建时间</span><strong>{{ taskDetailTarget.createdAt }}</strong>
+              </div>
+              <div>
+                <span class="muted">完成时间</span
+                ><strong>{{ taskCompletionTime(taskDetailTarget) }}</strong>
+              </div>
+              <div>
+                <span class="muted">发布 Skill 数</span
+                ><strong>{{ taskDetailTarget.totalCount }}</strong>
+              </div>
             </div>
-            <div>
-              <span class="muted">发起人</span><strong>{{ taskDetailTarget.creator }}</strong>
+            <div class="dept-task-detail-skills">
+              <h4>本次发布的 Skill 清单（共 {{ taskSkillsTotal }} 个）</h4>
+              <div
+                ref="taskSkillsScrollRef"
+                class="dept-task-skills-scroll"
+                @scroll="onTaskSkillsScroll"
+              >
+                <table class="table dept-task-detail-table">
+                  <thead>
+                    <tr>
+                      <th>Skill 名称</th>
+                      <th>版本</th>
+                      <th>作者</th>
+                      <th>状态</th>
+                      <th v-if="hasFailedTaskSkills">失败原因</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="s in visibleTaskSkills" :key="s.id">
+                      <td>
+                        <strong>{{ s.name }}</strong>
+                      </td>
+                      <td>{{ s.version }}</td>
+                      <td :title="s.author">{{ s.authorName || s.author || '—' }}</td>
+                      <td>{{ taskStatusBadge(s.status || '').label }}</td>
+                      <td v-if="hasFailedTaskSkills">{{ s.errorMessage || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p v-if="taskSkillsHasMore" class="dept-task-skills-hint muted">
+                  已加载 {{ visibleTaskSkills.length }} / {{ taskSkillsTotal }}，继续下拉加载更多
+                </p>
+                <p v-else class="dept-task-skills-hint muted">
+                  已全部加载（{{ taskSkillsTotal }} 个）
+                </p>
+              </div>
             </div>
-            <div>
-              <span class="muted">状态</span>
-              <strong>
-                <span class="st" :class="taskStatusBadge(taskDetailTarget.status).cls">
-                  {{ taskStatusBadge(taskDetailTarget.status).label }}
-                </span>
-              </strong>
+            <div v-if="taskDetailTarget.approvalComment" class="dept-task-approval">
+              <h4>owner 审批意见</h4>
+              <p>{{ taskDetailTarget.approvalComment }}</p>
             </div>
-            <div>
-              <span class="muted">创建时间</span><strong>{{ taskDetailTarget.createdAt }}</strong>
-            </div>
-            <div>
-              <span class="muted">完成时间</span
-              ><strong>{{ taskDetailTarget.completedAt ?? '—' }}</strong>
-            </div>
-            <div>
-              <span class="muted">发布 Skill 数</span
-              ><strong>{{ taskDetailTarget.skills.length }}</strong>
-            </div>
-          </div>
-          <div class="dept-task-detail-skills">
-            <h4>本次发布的 Skill 清单（共 {{ taskSkillsTotal }} 个）</h4>
             <div
-              ref="taskSkillsScrollRef"
-              class="dept-task-skills-scroll"
-              @scroll="onTaskSkillsScroll"
+              v-if="isTaskOwner && taskDetailTarget.status === 'PRE_SUBMIT'"
+              class="dept-task-owner-ops"
             >
-              <table class="table dept-task-detail-table">
-                <thead>
-                  <tr>
-                    <th>Skill 名称</th>
-                    <th>版本</th>
-                    <th>作者</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="s in visibleTaskSkills" :key="s.id">
-                    <td>
-                      <strong>{{ s.name }}</strong>
-                    </td>
-                    <td>{{ s.version }}</td>
-                    <td>{{ s.author }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <p v-if="taskSkillsHasMore" class="dept-task-skills-hint muted">
-                已加载 {{ visibleTaskSkills.length }} / {{ taskSkillsTotal }}，继续下拉加载更多
-              </p>
-              <p v-else class="dept-task-skills-hint muted">
-                已全部加载（{{ taskSkillsTotal }} 个）
-              </p>
+              <label class="admin-field dept-task-approval-field">
+                <span>审批意见 <em class="dept-required">*</em>驳回时必填，确认时可选</span>
+                <textarea
+                  v-model="taskApprovalInput"
+                  class="admin-textarea"
+                  rows="3"
+                  :disabled="taskProcessing"
+                  placeholder="请填写审批意见；驳回时必填，将通知任务发起人"
+                />
+              </label>
+              <div class="v-actions">
+                <button
+                  type="button"
+                  class="btn danger sm"
+                  :disabled="taskProcessing"
+                  @click="processTask(taskDetailTarget, 'reject')"
+                >
+                  {{ taskProcessing ? '处理中…' : '驳回' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn primary sm"
+                  :disabled="taskProcessing"
+                  @click="processTask(taskDetailTarget, 'approve')"
+                >
+                  确认发布到组织
+                </button>
+              </div>
             </div>
-          </div>
-          <div v-if="taskDetailTarget.approvalComment" class="dept-task-approval">
-            <h4>owner 审批意见</h4>
-            <p>{{ taskDetailTarget.approvalComment }}</p>
-          </div>
-          <div v-if="taskDetailTarget.status === 'pending_owner'" class="dept-task-owner-ops">
-            <label class="admin-field dept-task-approval-field">
-              <span>审批意见 <em class="dept-required">*</em>驳回时必填，确认时可选</span>
-              <textarea
-                v-model="taskApprovalInput"
-                class="admin-textarea"
-                rows="3"
-                :disabled="taskProcessing"
-                placeholder="请填写审批意见；驳回时必填，将通知任务发起人"
-              />
-            </label>
-            <div class="v-actions">
+            <div v-else class="v-actions">
               <button
                 type="button"
-                class="btn danger sm"
+                class="btn outline sm"
                 :disabled="taskProcessing"
-                @click="processTask(taskDetailTarget, 'reject')"
+                @click="closeTaskDetail"
               >
-                {{ taskProcessing ? '处理中…' : '驳回' }}
+                关闭
               </button>
               <button
+                v-if="isTaskOwner && hasFailedTaskSkills"
                 type="button"
                 class="btn primary sm"
                 :disabled="taskProcessing"
-                @click="processTask(taskDetailTarget, 'approve')"
+                @click="retryTask(taskDetailTarget)"
               >
-                确认发布到组织
+                重试失败项
               </button>
             </div>
-          </div>
-          <div v-else class="v-actions">
-            <button type="button" class="btn outline sm" @click="closeTaskDetail">关闭</button>
-          </div>
+          </template>
         </div>
       </div>
     </Teleport>
@@ -1397,17 +1662,6 @@ function onTasksPageSizeChange(event: Event): void {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-.dept-review-desc {
-  margin: 0;
-  font-size: 13px;
-  color: rgba(0, 0, 0, 0.55);
-  line-height: 1.5;
-}
-
-.dept-review-summary {
-  flex-wrap: wrap;
 }
 
 .dept-review-subtabs {
@@ -1453,8 +1707,33 @@ function onTasksPageSizeChange(event: Event): void {
 .dept-filter-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dept-search,
+.dept-reply-form {
+  display: flex;
   gap: 6px;
-  flex-shrink: 0;
+}
+
+.dept-search input,
+.dept-reply-form input {
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid #d8e1ec;
+  border-radius: 6px;
+  color: #111827;
+  background: #fff;
+  font: inherit;
+}
+
+.dept-retry {
+  margin-left: 8px;
+}
+
+.dept-overlay {
+  z-index: 1000;
 }
 
 .dept-publish-wrap {
@@ -1529,10 +1808,30 @@ function onTasksPageSizeChange(event: Event): void {
   font-weight: 700;
 }
 
+.dept-table .skill-name-link {
+  padding: 0;
+  border: 0;
+  text-align: left;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dept-table .skill-name-link:hover {
+  color: #2563eb;
+}
+
 .dept-table .cell-sub {
   color: #64748b;
   font-size: 13px;
   white-space: nowrap;
+}
+
+.dept-table .cell-sub small {
+  display: block;
+  color: #64748b;
+  font-size: 11px;
 }
 
 .dept-table .col-check,
@@ -1564,8 +1863,8 @@ function onTasksPageSizeChange(event: Event): void {
   width: 72px;
 }
 
-.dept-table .col-access {
-  width: 72px;
+.dept-table .col-updated {
+  min-width: 112px;
 }
 
 .dept-table .col-ai {
@@ -1630,16 +1929,9 @@ function onTasksPageSizeChange(event: Event): void {
 }
 
 .dept-badge-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 50%;
-  font-size: 15px;
-  line-height: 1;
-  background: linear-gradient(180deg, #fff7e6 0%, #fff 100%);
-  border: 1px solid #ffe7ba;
+  object-fit: contain;
   cursor: help;
 }
 
@@ -1733,47 +2025,77 @@ function onTasksPageSizeChange(event: Event): void {
   color: #2563eb;
 }
 
-.dept-publish-dialog .dept-org-list {
+.dept-org-dropdown {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   margin-bottom: 12px;
 }
 
-.dept-org-radio {
+.dept-org-trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid #e8ecf1;
-  border-radius: 10px;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid #d8e1ec;
+  border-radius: 6px;
+  color: #111827;
+  background: #fff;
+  font: inherit;
   cursor: pointer;
-  background: linear-gradient(180deg, #fafbfd 0%, #fff 100%);
 }
 
-.dept-org-radio.on {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+.dept-org-trigger:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 
-.dept-org-main {
+.dept-org-options {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: 210px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid #d8e1ec;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.dept-org-options button {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #111827;
+  text-align: left;
+  cursor: pointer;
 }
 
-.dept-org-owner {
+.dept-org-options button:hover,
+.dept-org-options button:focus-visible,
+.dept-org-options button[aria-pressed='true'] {
+  background: #edf5ff;
+}
+
+.dept-org-options small,
+.dept-org-message {
+  color: #64748b;
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.55);
 }
 
-.dept-org-single {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px dashed #dbe3ef;
-  border-radius: 10px;
-  background: #f8fafd;
-  font-size: 13px;
+.dept-org-message {
+  margin: 0;
 }
 
 .dept-publish-skills-title {
@@ -1836,23 +2158,15 @@ function onTasksPageSizeChange(event: Event): void {
   font-size: 13px;
 }
 
-.dept-comment-type {
+.dept-comment-version {
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-}
-
-.dept-comment-type.review {
   color: #475569;
   background: #e2e8f0;
-}
-
-.dept-comment-type.publish {
-  color: #1d4ed8;
-  background: #dbeafe;
 }
 
 .dept-comment-submitter {
@@ -1869,6 +2183,27 @@ function onTasksPageSizeChange(event: Event): void {
   font-size: 13px;
   line-height: 1.6;
   color: rgba(0, 0, 0, 0.75);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dept-reply-list {
+  margin: 8px 0 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid #d8e1ec;
+  list-style: none;
+}
+
+.dept-reply + .dept-reply {
+  margin-top: 8px;
+}
+
+.dept-reply-form {
+  margin-top: 8px;
+}
+
+.dept-reply-form input {
+  flex: 1;
 }
 
 .dept-comment-ops {
