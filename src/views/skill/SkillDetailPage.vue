@@ -33,7 +33,7 @@ const innerTabAliases: Record<string, UserInnerTab> = {
   approval: 'approval',
   review: 'review',
   planning: 'planning',
-  skillPlanning: 'planning'
+  skillPlanning: 'planning',
 };
 
 const loading = ref(false);

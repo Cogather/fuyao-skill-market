@@ -2512,7 +2512,7 @@ async function exportCurrentData() {
     exportSubmitting.value = true;
     const response = await capabilityPlanningApi.value.exportPlanning(syncQueryFilterObj(false));
     if (response !== null) {
-      openSkillExportResponse(response, `${capabilityPlanningLabel.value}规划清单.xlsx`);
+      openSkillExportResponse(response);
     }
     showToast(`已开始导出 ${capabilityPlanningLabel.value}`);
   } catch (error) {

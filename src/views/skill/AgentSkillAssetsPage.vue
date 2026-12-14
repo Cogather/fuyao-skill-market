@@ -461,7 +461,7 @@ async function downloadExtension(): Promise<void> {
       link.click();
     } finally {
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
   } catch (cause) {
     if (sequence === extensionDownloadSequence) {
