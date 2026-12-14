@@ -2619,14 +2619,6 @@ function handleSkillRequest(
     const data = pageSkills(params);
     return ok(data, data.total);
   }
-  if (method === 'get' && path === '/stat') {
-    return ok({
-      skillCount: skillRecords.length,
-      creatorCount: new Set(skillRecords.map((skill) => skill.createdBy || skill.author)).size,
-      accessCount: skillRecords.reduce((total, skill) => total + (skill.totalAccess ?? 0), 0),
-      downloadCount: skillRecords.reduce((total, skill) => total + (skill.downloads ?? 0), 0),
-    });
-  }
   if (method === 'get' && path === '/my') {
     const mine = skillRecords.filter((s) => s.ownedByUser);
     const data = pageSkills(params, mine.length > 0 ? mine : skillRecords.slice(0, 4));
