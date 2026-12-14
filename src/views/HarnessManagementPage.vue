@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import '../style/skill/HarnessWorkspace.scss';
 
 import HarnessConfigurationPage from './skill/HarnessConfigurationPage.vue';
@@ -31,6 +31,10 @@ import {
 } from '../services/skillMarket/harnessDepartmentPermission';
 import { getMockMarketDepartmentsTree } from '../services/skillMarket/mock/marketDepartmentsTreeDefault';
 import { skillBaseService } from '../services/skillMarket/skillBaseService';
+import {
+  isVisibilityNotAdminError,
+  visibilityService,
+} from '../services/skillMarket/visibilityService';
 import { useSkillMarketStore } from '../stores/skillMarketStore';
 import { useProfileStore } from '../stores/userStore';
 import type {
@@ -43,6 +47,7 @@ import type {
 
 const skillMarketStore = useSkillMarketStore();
 const profileStore = useProfileStore();
+const router = useRouter();
 const permissionContextReady = ref(false);
 const transportIsHttp = import.meta.env.VITE_SKILL_MARKET_TRANSPORT === 'http';
 const harnessGuideUrl = `${(import.meta.env.VITE_AI_ENABLE || '').trim().replace(/\/+$/, '')}/post/P202609161114150001`;
@@ -151,9 +156,12 @@ const userId = computed(() => {
   const injectedUserId = String(skillMarketStore.userId ?? '').trim();
   if (injectedUserId) return injectedUserId;
 
-  if (transportIsHttp) return '';
-  return String(profileStore.userInfo?.w3Id ?? '').trim() || MOCK_HARNESS_USER_ID;
+  const profileUserId = String(profileStore.userInfo?.w3Id ?? '').trim();
+  if (profileUserId) return profileUserId;
+  return transportIsHttp ? '' : MOCK_HARNESS_USER_ID;
 });
+const visibilityAdmin = ref(false);
+let visibilityProbeSequence = 0;
 
 const memoryUserId = () => userId.value;
 const planningScopeSnapshots = useHarnessFilterMemory<
@@ -506,6 +514,31 @@ function updateConfigurationDepartmentSnapshot(snapshot: HarnessDepartmentSnapsh
   };
 }
 
+async function probeVisibilityAdmin(): Promise<void> {
+  const id = userId.value;
+  const sequence = ++visibilityProbeSequence;
+  visibilityAdmin.value = false;
+  visibilityService.clearCache(id);
+  if (!id) return;
+  try {
+    await visibilityService.queryHidden(id);
+    if (sequence === visibilityProbeSequence && id === userId.value) {
+      visibilityAdmin.value = true;
+    }
+  } catch (error) {
+    if (sequence === visibilityProbeSequence) visibilityAdmin.value = false;
+    if (!isVisibilityNotAdminError(error)) {
+      console.error('Failed to probe visibility management permission:', error);
+    }
+  }
+}
+
+function openVisibilityManagement(): void {
+  if (visibilityAdmin.value) void router.push({ name: 'visibility-management' });
+}
+
+watch(userId, () => void probeVisibilityAdmin(), { immediate: true });
+
 onMounted(async () => {
   window.addEventListener('scroll', updateTopbarElevation, { passive: true });
   updateTopbarElevation();
@@ -519,6 +552,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  visibilityProbeSequence += 1;
   window.removeEventListener('scroll', updateTopbarElevation);
 });
 
@@ -559,6 +593,27 @@ onBeforeRouteLeave(() => {
       </nav>
 
       <div class="harness-topbar__tools">
+        <button
+          v-if="visibilityAdmin"
+          type="button"
+          class="harness-topbar__visibility"
+          aria-label="可见性管理"
+          @click="openVisibilityManagement"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+            <circle cx="12" cy="12" r="2.5" />
+          </svg>
+          可见性管理
+        </button>
         <a
           class="harness-topbar__help"
           :href="harnessGuideUrl"
@@ -983,6 +1038,38 @@ onBeforeRouteLeave(() => {
   align-items: center;
   gap: 14px;
   flex: 0 0 auto;
+}
+
+.harness-topbar__visibility {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid #d7e3f5;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 76%);
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.harness-topbar__visibility svg {
+  width: 16px;
+  height: 16px;
+}
+
+.harness-topbar__visibility:hover {
+  border-color: #93c5fd;
+  background: #fff;
+  color: #2563eb;
+}
+
+.harness-topbar__visibility:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .harness-topbar__help {
