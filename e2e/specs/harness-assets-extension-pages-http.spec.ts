@@ -219,7 +219,10 @@ test.describe('资产卡片 Extension 发布和历史 HTTP', () => {
       route.fulfill({ json: envelope({ skills: [], commands: [], agents: [] }) }),
     );
     const downloads: Request[] = [];
-    const packageRequests: Request[] = [];
+    let savedDownloads = 0;
+    page.on('download', () => {
+      savedDownloads += 1;
+    });
     let popupCount = 0;
     page.on('popup', () => {
       popupCount += 1;
@@ -238,23 +241,10 @@ test.describe('资产卡片 Extension 发布和历史 HTTP', () => {
       if (reject)
         return route.fulfill({ json: { meta: { success: false, message: '下载暂时失败' } } });
       const version = new URL(route.request().url()).searchParams.get('version');
-      return route.fulfill({
-        json: envelope({
-          downloadUrl: `https://extension-packages.example.test/extension-test.zip?version=${version}`,
-          expireSeconds: 300,
-        }),
-      });
-    });
-    await context.route('**/extension-test.zip?*', (route) => {
-      packageRequests.push(route.request());
       const zip = new PizZip();
-      zip.file(
-        'codeagent-extension.json',
-        JSON.stringify({ version: new URL(route.request().url()).searchParams.get('version') }),
-      );
+      zip.file('codeagent-extension.json', JSON.stringify({ version }));
       return route.fulfill({
         contentType: 'application/zip',
-        headers: { 'content-disposition': 'attachment; filename="extension.zip"' },
         body: zip.generate({ type: 'nodebuffer' }),
       });
     });
@@ -280,7 +270,7 @@ test.describe('资产卡片 Extension 发布和历史 HTTP', () => {
     });
     finishRequest!();
     await expect(panel.getByRole('alert')).toContainText('下载暂时失败');
-    expect(packageRequests).toHaveLength(0);
+    expect(savedDownloads).toBe(0);
     expect(popupCount).toBe(0);
     reject = false;
     await panel.getByRole('combobox', { name: '版本', exact: true }).click();
@@ -294,11 +284,12 @@ test.describe('资产卡片 Extension 发布和历史 HTTP', () => {
     finishRequest!();
     const file = await downloaded;
     expect(await file.failure()).toBeNull();
+    expect(file.suggestedFilename()).toBe('product-b-build-extension-0.3.zip');
     const zip = new PizZip(await readFile((await file.path())!));
     expect(JSON.parse(zip.file('codeagent-extension.json')!.asText()).version).toBe('0.3');
     await expect(page).toHaveURL(detailUrl);
     await expect(panel).toBeVisible();
-    expect(packageRequests).toHaveLength(1);
+    expect(savedDownloads).toBe(1);
     expect(popupCount).toBe(0);
     expect(websitePages()).toEqual([page]);
     await downloadButton.click();
@@ -314,7 +305,7 @@ test.describe('资产卡片 Extension 发布和历史 HTTP', () => {
       () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
     await expect(downloadButton).toBeEnabled();
-    expect(packageRequests).toHaveLength(1);
+    expect(savedDownloads).toBe(1);
     expect(popupCount).toBe(0);
     expect(websitePages()).toEqual([page]);
     await expect(page).toHaveURL(detailUrl);

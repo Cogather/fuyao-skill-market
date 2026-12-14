@@ -444,23 +444,24 @@ async function downloadExtension(): Promise<void> {
   extensionDownloadLoading.value = true;
   extensionDownloadError.value = '';
   try {
-    const result = await getExtensionBypassDownload({
+    const blob = await getExtensionBypassDownload({
       userId: props.userId.trim(),
       extensionName,
       version,
     });
     if (sequence !== extensionDownloadSequence) {
-      if (result.downloadUrl.startsWith('blob:')) URL.revokeObjectURL(result.downloadUrl);
       return;
     }
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = result.downloadUrl;
+    link.href = url;
     link.download = `${extensionName}-${version}.zip`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    if (result.downloadUrl.startsWith('blob:')) {
-      setTimeout(() => URL.revokeObjectURL(result.downloadUrl), 60_000);
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
   } catch (cause) {
     if (sequence === extensionDownloadSequence) {

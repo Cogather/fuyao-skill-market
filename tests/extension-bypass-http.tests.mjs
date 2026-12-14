@@ -70,6 +70,7 @@ for (const [name, args, expected] of [
       url: '/extensions/bypass/download',
       method: 'GET',
       params: { userId: 'u', extensionName: 'scene', inheritBypass: false },
+      responseType: 'blob',
     },
   ],
   [
@@ -307,7 +308,8 @@ test('structure preserves response file and directory path whitespace', async ()
 
 test('published download forwards Extension name and selected version', async () => {
   const api = await adapter();
-  reset({ downloadUrl: 'https://download.example/version.zip', expireSeconds: 300 });
+  const archive = new Blob(['zip'], { type: 'application/zip' });
+  reset(archive);
   await api.getExtensionBypassDownload({
     userId: ' user-parent ',
     extensionName: ' published-extension ',
@@ -323,6 +325,7 @@ test('published download forwards Extension name and selected version', async ()
         version: '1.2.0',
         inheritBypass: true,
       },
+      responseType: 'blob',
     },
   ]);
   reset();
@@ -330,39 +333,23 @@ test('published download forwards Extension name and selected version', async ()
   assert.equal(calls.length, 0);
 });
 
-test('download accepts absolute HTTP(S) URLs and rejects unsafe URLs or invalid expiry', async () => {
+test('download returns binary data and still surfaces JSON error envelopes', async () => {
   const api = await adapter();
-  for (const downloadUrl of [
-    'https://download.example/zip?signature=one',
-    'http://download.example/zip',
-  ]) {
-    reset({ downloadUrl, expireSeconds: 300 });
-    assert.deepEqual(await api.getExtensionBypassDownload(identity), {
-      downloadUrl,
-      expireSeconds: 300,
-    });
-    assert.deepEqual(calls, [
-      {
-        url: '/extensions/bypass/download',
-        method: 'GET',
-        params: { userId: 'user-parent', extensionName: 'scene-code-001', inheritBypass: true },
-      },
-    ]);
-  }
-  for (const downloadUrl of [
-    '',
-    '/relative.zip',
-    '//example.com/zip',
-    'javascript:alert(1)',
-    'data:text/plain,zip',
-    'file:///local.zip',
-    'https://',
-  ]) {
-    reset({ downloadUrl, expireSeconds: 300 });
-    await assert.rejects(api.getExtensionBypassDownload(identity));
-  }
-  reset({ downloadUrl: 'https://download.example/zip', expireSeconds: -1 });
-  await assert.rejects(api.getExtensionBypassDownload(identity));
+  const archive = new Blob(['zip'], { type: 'application/zip' });
+  reset(archive);
+  assert.equal(await api.getExtensionBypassDownload(identity), archive);
+  assert.deepEqual(calls, [
+    {
+      url: '/extensions/bypass/download',
+      method: 'GET',
+      params: { userId: 'user-parent', extensionName: 'scene-code-001', inheritBypass: true },
+      responseType: 'blob',
+    },
+  ]);
+  reset({ downloadUrl: 'https://download.example/zip' });
+  await assert.rejects(api.getExtensionBypassDownload(identity), /有效的二进制流/);
+  reset(new Blob(['{"code":1,"message":"服务暂不可用"}'], { type: 'application/json' }));
+  await assert.rejects(api.getExtensionBypassDownload(identity), /服务暂不可用/);
 });
 
 test('inherit puts user in query and source/target scene identities in JSON', async () => {

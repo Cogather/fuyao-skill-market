@@ -1,6 +1,6 @@
+import type { AxiosResponse } from 'axios';
 import { skillBaseService, type QueryHarnessDeptProductsParams } from './skillBaseService';
 import type {
-  ApiEnvelope,
   CreateSkillPlanningSupplementBody,
   QuerySkillPlanningSupplementParams,
   SkillPlanningSupplementItemDto,
@@ -531,7 +531,7 @@ export function normalizeUserDepartmentOptions(response: unknown): SkillPlanning
   return Array.from(optionMap.values());
 }
 
-function normalizeHttpDownloadUrl(response: unknown): string {
+export function normalizeHttpDownloadUrl(response: unknown): string {
   const data = unwrapResponseData<unknown>(response);
   if (typeof data === 'string') {
     const text = data.trim();
@@ -730,7 +730,7 @@ export async function exportAllSkillPlanningList(
 
 export async function exportSkillPlanningSupplementFile(
   query: SkillPlanningQuery,
-): Promise<ApiEnvelope<string> | null> {
+): Promise<AxiosResponse | null> {
   const params = toSkillTransferParams(query);
   if (!useHttpTransport()) {
     const rows = await (await loadMockService()).exportAllSkillPlanningList(query);

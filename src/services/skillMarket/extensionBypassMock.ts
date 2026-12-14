@@ -130,7 +130,7 @@ function underProtectedRoot(
   const lowerPath = path.toLowerCase();
   const [skillsRoot, commandsRoot, agentsRoot, pluginRoot] = protectedRoots(layout).map((root) =>
     root.toLowerCase(),
-  );
+  )
   const inRoot = (root: string) => lowerPath.startsWith(root);
   if (inRoot(skillsRoot) || inRoot(pluginRoot)) return true;
   return [commandsRoot, agentsRoot].some((root) => {
@@ -363,7 +363,7 @@ async function downloadScene(input: ExtensionBypassDownloadInput): Promise<Exten
 
 export async function getExtensionBypassDownloadMock(
   input: ExtensionBypassDownloadInput,
-): Promise<{ downloadUrl: string; expireSeconds: number }> {
+): Promise<Blob> {
   const scope = identity(input);
   const scene = await downloadScene({ ...input, ...scope });
   const archive = new PizZip();
@@ -397,12 +397,7 @@ export async function getExtensionBypassDownloadMock(
       bypassContents.get(scope.extensionName)?.get(path) ?? `# Mock bypass file\n\n${path}\n`;
     archive.file(`${root}/${path}`, content);
   });
-  return {
-    downloadUrl: URL.createObjectURL(
-      archive.generate({ type: 'blob', mimeType: 'application/zip' }),
-    ),
-    expireSeconds: 3600,
-  };
+  return archive.generate({ type: 'blob', mimeType: 'application/zip' });
 }
 
 export async function inheritExtensionBypassMock(
