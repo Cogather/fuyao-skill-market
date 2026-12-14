@@ -112,14 +112,9 @@ function protectedFiles(scene: ExtensionScene, layout: ExtensionLayoutMode): Set
   return files;
 }
 
-function protectedRoots(layout: ExtensionLayoutMode): string[] {
+function protectedRoots(layout: ExtensionLayoutMode) {
   const prefix = layoutPrefix(layout);
-  return [
-    `${prefix}skills/`,
-    `${prefix}commands/`,
-    `${prefix}agents/`,
-    '.cac-plugin/',
-  ];
+  return [`${prefix}skills/`, `${prefix}commands/`, `${prefix}agents/`, '.cac-plugin/'] as const;
 }
 
 function underProtectedRoot(
@@ -128,9 +123,7 @@ function underProtectedRoot(
   directory = false,
 ): boolean {
   const lowerPath = path.toLowerCase();
-  const [skillsRoot, commandsRoot, agentsRoot, pluginRoot] = protectedRoots(layout).map((root) =>
-    root.toLowerCase(),
-  );
+  const [skillsRoot, commandsRoot, agentsRoot, pluginRoot] = protectedRoots(layout);
   const inRoot = (root: string) => lowerPath.startsWith(root);
   if (inRoot(skillsRoot) || inRoot(pluginRoot)) return true;
   return [commandsRoot, agentsRoot].some((root) => {
@@ -363,7 +356,7 @@ async function downloadScene(input: ExtensionBypassDownloadInput): Promise<Exten
 
 export async function getExtensionBypassDownloadMock(
   input: ExtensionBypassDownloadInput,
-): Promise<{ downloadUrl: string; expireSeconds: number }> {
+): Promise<Blob> {
   const scope = identity(input);
   const scene = await downloadScene({ ...input, ...scope });
   const archive = new PizZip();
@@ -397,12 +390,7 @@ export async function getExtensionBypassDownloadMock(
       bypassContents.get(scope.extensionName)?.get(path) ?? `# Mock bypass file\n\n${path}\n`;
     archive.file(`${root}/${path}`, content);
   });
-  return {
-    downloadUrl: URL.createObjectURL(
-      archive.generate({ type: 'blob', mimeType: 'application/zip' }),
-    ),
-    expireSeconds: 3600,
-  };
+  return archive.generate({ type: 'blob', mimeType: 'application/zip' });
 }
 
 export async function inheritExtensionBypassMock(

@@ -1,4 +1,5 @@
 import type { SkillTransferParams } from './apiTypes';
+import { saveBlobResponse } from './blobDownload';
 import type { SkillPlanningImportResult } from './skillPlanningShared';
 
 type UnknownRecord = Record<string, unknown>;
@@ -146,10 +147,34 @@ export function normalizeSkillImportResponse(response: unknown): SkillPlanningIm
   };
 }
 
-export function openSkillExportResponse(response: unknown): void {
-  assertTransferSuccess(response, '导出失败，请稍后重试');
-  const url = textValue(asRecord(response).data);
-  if (!url) {
+export async function openSkillExportResponse(
+  response: unknown,
+  fallbackName: string,
+): Promise<void> {
+  const fallbackMessage = '导出失败，请稍后重试';
+  const record = asRecord(response);
+  const body = record.data;
+  const blob = response instanceof Blob ? response : body instanceof Blob ? body : null;
+  let envelope = typeof record.status === 'number' && record.headers ? body : response;
+
+  if (blob) {
+    const contentType = blob.type || textValue(asRecord(record.headers)['content-type']);
+    if (!/[+/]json(?:\s*;|$)/i.test(contentType)) {
+      saveBlobResponse(response, fallbackName);
+      return;
+    }
+    // responseType: 'blob' 也会把旧版的 JSON 信封包装成 Blob。
+    try {
+      envelope = JSON.parse(await blob.text());
+    } catch {
+      throw new Error(fallbackMessage);
+    }
+  }
+
+  assertTransferSuccess(envelope, fallbackMessage);
+  const data = asRecord(envelope).data;
+  const url = textValue(typeof data === 'string' ? data : asRecord(data).url);
+  if (!/^https?:\/\//i.test(url)) {
     throw new Error('导出成功，但未获取到下载链接');
   }
   window.open(url, '_blank', 'noopener,noreferrer');

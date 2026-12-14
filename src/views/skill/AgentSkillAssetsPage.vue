@@ -28,6 +28,7 @@ import {
 } from '../../services/skillMarket/atomicAssetPublishHttp';
 import type { ExtensionReleaseContext } from '../../services/skillMarket/extensionPublishHttp';
 import { getExtensionBypassDownload } from '../../services/skillMarket/extensionBypassService';
+import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
 import {
   getHarnessAssetApi,
   usesHttpHarnessAssetApi,
@@ -444,24 +445,13 @@ async function downloadExtension(): Promise<void> {
   extensionDownloadLoading.value = true;
   extensionDownloadError.value = '';
   try {
-    const result = await getExtensionBypassDownload({
+    const blob = await getExtensionBypassDownload({
       userId: props.userId.trim(),
       extensionName,
       version,
     });
-    if (sequence !== extensionDownloadSequence) {
-      if (result.downloadUrl.startsWith('blob:')) URL.revokeObjectURL(result.downloadUrl);
-      return;
-    }
-    const link = document.createElement('a');
-    link.href = result.downloadUrl;
-    link.download = `${extensionName}-${version}.zip`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    if (result.downloadUrl.startsWith('blob:')) {
-      setTimeout(() => URL.revokeObjectURL(result.downloadUrl), 60_000);
-    }
+    if (sequence !== extensionDownloadSequence) return;
+    saveBlobResponse(blob, `${extensionName}-${version}.zip`);
   } catch (cause) {
     if (sequence === extensionDownloadSequence) {
       extensionDownloadError.value = errorMessage(cause, '下载失败，请重试');
@@ -1222,6 +1212,7 @@ onBeforeUnmount(() => {
             导出
           </button>
           <button
+            v-if="!transportIsHttp"
             ref="batchPublishTrigger"
             type="button"
             class="asset-button is-primary"

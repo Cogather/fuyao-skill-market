@@ -1900,7 +1900,7 @@ async function exportCurrentMasterData(): Promise<void> {
     const response = await skillBaseService.exportSkillMasterManagement(
       buildMasterTransferParams(),
     );
-    openSkillExportResponse(response);
+    await openSkillExportResponse(response, 'Skill 清单.xlsx');
     showToast('已开始导出 Skill 清单');
   } catch (error) {
     showToast(error instanceof Error ? error.message : 'Skill 清单导出失败，请稍后重试');

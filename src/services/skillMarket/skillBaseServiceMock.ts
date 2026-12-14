@@ -1,5 +1,5 @@
 import PizZip from 'pizzip';
-import type { AxiosRequestConfig } from 'axios';
+import { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import type { Skill, SkillVersionEntry } from '../../types/skill';
 import type { SkillEvaluationDetailDto } from './apiTypes';
 import { buildOpsDashboardBundle, parseDeptNamePath } from '../../utils/opsExcelImport';
@@ -2573,20 +2573,34 @@ function createSkillFromBody(body: Record<string, unknown>): MockSkillRecord {
   return { ...record };
 }
 
-function createZipUrl(skill: MockSkillRecord): string {
+function createSkillZip(name: string, description: string, markdown: string): Blob {
   const zip = new PizZip();
-  zip.file('SKILL.md', skill.skillMdContent || makeSkillMd(skill));
-  zip.file('README.md', `# ${skill.name}\n\n${skill.description}\n`);
-  zip.folder('scripts')?.file('main.py', `print("hello from ${skill.name}")\n`);
-  const blob = zip.generate({ type: 'blob', mimeType: 'application/zip' });
-  return URL.createObjectURL(blob);
+  zip.file('SKILL.md', markdown);
+  zip.file('README.md', `# ${name}\n\n${description}\n`);
+  zip.folder('scripts')?.file('main.py', `print("hello from ${name}")\n`);
+  return zip.generate({ type: 'blob', mimeType: 'application/zip' });
+}
+
+function mockZipResponse(data: Blob, config: AxiosRequestConfig): AxiosResponse<Blob> {
+  return {
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: { 'content-type': data.type },
+    config: { ...config, headers: new AxiosHeaders() },
+  };
+}
+
+function failSkillDownload(message: string, isStream: boolean): MockEnvelope<string> {
+  if (isStream) throw new Error(message);
+  return fail(message, '');
 }
 
 function handleSkillRequest(
   method: string,
   path: string,
   config: AxiosRequestConfig,
-): MockEnvelope<unknown> | null {
+): MockEnvelope<unknown> | AxiosResponse<Blob> | null {
   const params = readParams(config);
   if (method === 'get' && (path === '/business-dimensions' || path === '/categories')) {
     const data = getMockBusinessDimensions();
@@ -2604,6 +2618,14 @@ function handleSkillRequest(
   if (method === 'get' && path === '') {
     const data = pageSkills(params);
     return ok(data, data.total);
+  }
+  if (method === 'get' && path === '/stat') {
+    return ok({
+      skillCount: skillRecords.length,
+      creatorCount: new Set(skillRecords.map((skill) => skill.createdBy || skill.author)).size,
+      accessCount: skillRecords.reduce((total, skill) => total + (skill.totalAccess ?? 0), 0),
+      downloadCount: skillRecords.reduce((total, skill) => total + (skill.downloads ?? 0), 0),
+    });
   }
   if (method === 'get' && path === '/my') {
     const mine = skillRecords.filter((s) => s.ownedByUser);
@@ -3261,25 +3283,34 @@ function handleSkillRequest(
     return ok({ ok: true });
   }
 
-  const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
-  if (method === 'post' && downloadMatch) {
-    const skill = findSkill(downloadMatch[1]);
+  const streamDownload = method === 'get';
+  const downloadMatch = streamDownload
+    ? /^\/([^/]+)\/download\/stream$/.exec(path)
+    : method === 'post' && /^\/([^/]+)\/download$/.exec(path);
+  if (downloadMatch && downloadMatch[1]) {
+    const skillId = streamDownload ? decodeURIComponent(downloadMatch[1]) : downloadMatch[1];
+    const skill = findSkill(skillId);
     if (!skill) {
-      return fail('Skill 不存在', '');
+      return failSkillDownload('Skill 不存在', streamDownload);
     }
     const reqVersion = String(params.version ?? '').trim();
-    if (reqVersion && !(skill.versions ?? []).some((v) => v.version === reqVersion)) {
-      return fail('指定版本不存在', '');
-    }
     if (reqVersion) {
       const v = (skill.versions ?? []).find((x) => x.version === reqVersion);
-      if (v && (v as { unpublished?: boolean }).unpublished) {
-        return fail('该版本已下架，无法下载', '');
+      if (!v) {
+        return failSkillDownload('指定版本不存在', streamDownload);
+      }
+      if (v.unpublished) {
+        return failSkillDownload('该版本已下架，无法下载', streamDownload);
       }
     }
+    const zip = createSkillZip(
+      skill.name ?? skillId,
+      skill.description ?? '',
+      skill.skillMdContent || makeSkillMd(skill),
+    );
     skill.downloads = (skill.downloads ?? 0) + 1;
     skill.download_count = (skill.download_count ?? 0) + 1;
-    return ok(createZipUrl(skill));
+    return streamDownload ? mockZipResponse(zip, config) : ok(URL.createObjectURL(zip));
   }
 
   const statsMatch = /^\/([^/]+)\/download-stats$/.exec(path);
@@ -4011,7 +4042,7 @@ function handleSkillDraftRequest(
   method: string,
   path: string,
   config: AxiosRequestConfig,
-): MockEnvelope<unknown> | null {
+): MockEnvelope<unknown> | AxiosResponse<Blob> | null {
   const params = readParams(config);
 
   // 列表（前端展示用）
@@ -4084,17 +4115,14 @@ function handleSkillDraftRequest(
   }
 
   const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
-  if (method === 'post' && downloadMatch) {
-    const draft = findSkillDraft(downloadMatch[1]);
+  if (method === 'post' && downloadMatch?.[1]) {
+    const draft = findSkillDraft(decodeURIComponent(downloadMatch[1]));
     if (!draft) {
-      return fail('草稿不存在', null);
+      throw new Error('草稿不存在');
     }
+    const zip = createSkillZip(draft.skillName, draft.description, draft.skillMdContent);
     draft.downloadCount += 1;
-    return ok(
-      `https://mock.s3.file.url?fileName=${encodeURIComponent(
-        `${draft.skillName}.zip`,
-      )}&fileDir=${encodeURIComponent(draft.archiveData)}`,
-    );
+    return mockZipResponse(zip, config);
   }
 
   // 详情

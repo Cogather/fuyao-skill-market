@@ -2453,13 +2453,7 @@ async function handleDownloadImportTemplate() {
 
   try {
     templateDownloadPending.value = true;
-    const downloadUrl = await capabilityPlanningApi.value.downloadPlanningTemplate();
-    if (typeof downloadUrl === 'string' && downloadUrl.trim()) {
-      const openedWindow = window.open(downloadUrl, '_blank', 'noopener');
-      if (!openedWindow) {
-        window.location.href = downloadUrl;
-      }
-    }
+    await capabilityPlanningApi.value.downloadPlanningTemplate();
     showToast('已开始下载导入模板');
   } catch (error) {
     showToast(error instanceof Error ? error.message : '导入模板下载失败，请稍后重试');
@@ -2512,7 +2506,7 @@ async function exportCurrentData() {
     exportSubmitting.value = true;
     const response = await capabilityPlanningApi.value.exportPlanning(syncQueryFilterObj(false));
     if (response !== null) {
-      openSkillExportResponse(response);
+      await openSkillExportResponse(response, `${capabilityPlanningLabel.value}规划清单.xlsx`);
     }
     showToast(`已开始导出 ${capabilityPlanningLabel.value}`);
   } catch (error) {

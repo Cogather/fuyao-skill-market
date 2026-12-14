@@ -1,3 +1,4 @@
+import type { AxiosResponse } from 'axios';
 import type {
   CreateSkillPlanningSupplementBody,
   QuerySkillMasterManagementBody,
@@ -45,6 +46,7 @@ import {
   type MockHarnessCapabilityType,
 } from './harnessCapabilityPlanningMock';
 import { skillBaseService } from './skillBaseService';
+import { openSkillExportResponse } from './skillTransferService';
 import {
   normalizeSkillMasterVersions,
   type SkillMasterPayload,
@@ -104,8 +106,8 @@ export interface HarnessCapabilityPlanningApi {
   deletePlanning(id: string, userId: string): Promise<void>;
   batchDeletePlanning(ids: string[], userId: string): Promise<number>;
   importPlanning(file: File, query: SkillPlanningQuery): Promise<SkillPlanningImportResult>;
-  exportPlanning(query: SkillPlanningQuery): Promise<any | null>;
-  downloadPlanningTemplate(): Promise<string | void>;
+  exportPlanning(query: SkillPlanningQuery): Promise<AxiosResponse<Blob> | null>;
+  downloadPlanningTemplate(): Promise<void>;
   getProducts(
     offeringName: string,
     planningDeptName: string,
@@ -369,10 +371,11 @@ function nonSkillApi(type: MockHarnessCapabilityType): HarnessCapabilityPlanning
       isHttp
         ? importHttpCapabilityCatalog(type, file, scope)
         : importMockCapabilityCatalog(type, file),
-    exportCatalog: (records, scope) =>
-      isHttp
-        ? exportHttpCapabilityCatalog(type, records, scope)
-        : exportMockCapabilityCatalog(type, records),
+    exportCatalog: async (records, scope) => {
+      if (!isHttp) return exportMockCapabilityCatalog(type, records);
+      const response = await exportHttpCapabilityCatalog(type, scope);
+      await openSkillExportResponse(response, `${capabilityLabel(type)} 清单.xlsx`);
+    },
   };
 }
 

@@ -6,6 +6,7 @@ import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
 import type { SkillPublishOrgOption, SkillPublishScope } from '../../types/skill';
 import BusinessDimensionCascader from './BusinessDimensionCascader.vue';
+import { serviceSucceeded } from './debug/utils/utils';
 
 const skillMarketStore = useSkillMarketStore();
 const userStore = useProfileStore();
@@ -341,19 +342,6 @@ function readEnvelopeRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
-function serviceSucceeded(value: unknown): boolean {
-  const record = readEnvelopeRecord(value);
-  const meta = readEnvelopeRecord(record.meta);
-  if (typeof meta.success === 'boolean') {
-    return meta.success;
-  }
-  if (record.success === false) {
-    return false;
-  }
-  const code = record.code;
-  return code === undefined || code === 0 || code === 200 || code === '0' || code === '200';
-}
-
 function serviceMessage(value: unknown, fallback: string): string {
   const record = readEnvelopeRecord(value);
   const meta = readEnvelopeRecord(record.meta);
@@ -419,24 +407,6 @@ async function checkDuplicateName(): Promise<void> {
   } finally {
     duplicateChecking.value = false;
   }
-}
-
-function storagePathSegment(value: string, fallback: string): string {
-  return (
-    value
-      .trim()
-      .replace(/[\\/:*?"<>|\s]+/g, '-')
-      .replace(/^-+|-+$/g, '') || fallback
-  );
-}
-
-function buildStorageFileDir(meta: ParsedSkillMeta): string {
-  return [
-    'fuyao',
-    'skills',
-    storagePathSegment(meta.name, 'uploaded-skill'),
-    storagePathSegment(meta.version, '1.0.0'),
-  ].join('/');
 }
 
 function clearParsedArchive(): void {
@@ -601,15 +571,6 @@ const onSubmit = async (): Promise<void> => {
     const env = await skillBaseService.uploadSkillPackage(formData, uploadParams);
     if (!serviceSucceeded(env)) {
       parseError.value = serviceMessage(env, '上传失败');
-      return;
-    }
-    // 调用fuyao的uploadStorageFile接口
-    const storageFormData = new FormData();
-    storageFormData.append('uploadFile', file.value);
-    storageFormData.append('fileDir', buildStorageFileDir(parsed.value));
-    const storageEnv = await skillBaseService.uploadStorageFile(storageFormData);
-    if (!serviceSucceeded(storageEnv)) {
-      parseError.value = serviceMessage(storageEnv, '文件存储失败');
       return;
     }
     emit('submit', {

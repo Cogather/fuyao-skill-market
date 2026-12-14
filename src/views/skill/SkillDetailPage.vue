@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import SkillDetailDialog from '../../components/skill/SkillDetailDialog.vue';
 import SkillVersionManageDialog from '../../components/skill/SkillVersionManageDialog.vue';
 import type { SkillVersionListItemDto } from '../../services/skillMarket/apiTypes';
+import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
 import { skillBaseService, webfrondUrl } from '../../services/skillMarket/skillBaseService';
 import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
@@ -19,7 +20,9 @@ const router = useRouter();
 const skillMarketStore = useSkillMarketStore();
 const userStore = useProfileStore();
 
-const innerTabAliases: Record<string, UserInnerTab> = {
+type DetailSourceTab = UserInnerTab | 'planning';
+
+const innerTabAliases: Record<string, DetailSourceTab> = {
   hot: 'hot',
   overview: 'overview',
   market: 'overview',
@@ -59,7 +62,7 @@ const routeSkillId = computed(() => {
   return Array.isArray(raw) ? String(raw[0] ?? '').trim() : String(raw ?? '').trim();
 });
 
-function routeTabFromValue(value: unknown): UserInnerTab {
+function routeTabFromValue(value: unknown): DetailSourceTab {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== 'string') {
     return 'overview';
@@ -386,11 +389,8 @@ async function downloadSkillVersion(version?: string): Promise<void> {
     if (targetVersion) {
       params.version = targetVersion;
     }
-    const env = await skillBaseService.downloadSkill(params, id);
-    if (!env?.meta?.success || !env?.data) {
-      throw new Error(env?.message || env?.meta?.message || '下载失败');
-    }
-    window.open(String(env.data));
+    const response = await skillBaseService.downloadSkillStream(id, params);
+    saveBlobResponse(response, `skill-${id}.zip`);
     if (skillDetail.value) {
       const nextDownloads = Number(skillDetail.value.downloads ?? 0) + 1;
       skillDetail.value = {
@@ -421,7 +421,7 @@ function goBackToMarket(): void {
       type: 'CHILD_TAB_CHANGE',
       tab: sourceTab.value,
     },
-    webfrondUrl,
+    webfrondUrl ?? '/',
   );
 }
 

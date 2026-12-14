@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import ExtensionBypassInheritDialog from './ExtensionBypassInheritDialog.vue';
+import { saveBlobResponse } from '../../services/skillMarket/blobDownload';
 import {
   clearExtensionBypass,
   getExtensionBypassDownload,
@@ -240,7 +241,7 @@ async function download() {
   busy.value = true;
   mutationError.value = '';
   try {
-    const result = await getExtensionBypassDownload({ userId: requestUser, extensionName });
+    const blob = await getExtensionBypassDownload({ userId: requestUser, extensionName });
     if (
       sequence !== mutationSequence ||
       extensionName !== code.value ||
@@ -248,7 +249,7 @@ async function download() {
     ) {
       return;
     }
-    window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+    saveBlobResponse(blob, `${extensionName}.zip`);
   } catch (cause) {
     if (sequence === mutationSequence) {
       mutationError.value = message(cause);

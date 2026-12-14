@@ -11,6 +11,7 @@ function isSuccessStatus(status: number): boolean {
 const createAxiosConfig = {
   baseURL: '',
   timeout: 50000,
+  withCredentials: true,
 };
 
 const axiosRequest = axios.create(createAxiosConfig);
@@ -27,6 +28,9 @@ axiosRequest.interceptors.response.use(
     return Promise.reject(response.data);
   },
   (error) => {
+    if (error?.response?.status === 401) {
+      return Promise.reject(new Error('登录已过期，请重新登录'));
+    }
     return Promise.reject(error);
   },
 );
@@ -78,14 +82,13 @@ function stripPrefix(url: unknown, prefix: string): string {
   return path;
 }
 
-function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): Promise<T> {
+async function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): Promise<T> {
   const mock = maybeHandleSkillBaseMockRequest<T>(channel, requestConfig);
   if (mock) {
     return mock;
   }
-  return axiosRequest.request<T, T>({
-    ...requestConfig,
-  });
+  // The response interceptor returns either response.data or the full Blob response.
+  return (await axiosRequest.request<unknown>(requestConfig)) as T;
 }
 
 // 请求方法
