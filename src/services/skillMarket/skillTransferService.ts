@@ -163,7 +163,7 @@ export function openSkillExportResponse(response: unknown, fallbackName = 'expor
     return;
   }
   const blob = (response as Partial<AxiosResponse> | null)?.data;
-  if(blob instanceof Blob) {
+  if (blob instanceof Blob) {
     saveBlobResponse(response, fallbackName);
     return;
   }

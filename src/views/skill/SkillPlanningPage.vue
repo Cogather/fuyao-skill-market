@@ -4,7 +4,6 @@ import HarnessCapabilityCatalogPanel from '../../components/skill/HarnessCapabil
 import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import SkillMasterManagementPanel from '../../components/skill/SkillMasterManagementPanelV2.vue';
 import {
-  normalizeHttpDownloadUrl,
   querySkillPlanningActivityOptionGroups,
   querySkillPlanningSceneOptionGroups,
   querySkillPlanningUsers,
@@ -2454,14 +2453,12 @@ async function handleDownloadImportTemplate() {
 
   try {
     templateDownloadPending.value = true;
-    const result = await capabilityPlanningApi.value.downloadPlanningTemplate();
-    if (result) {
-      const url = new URL(normalizeHttpDownloadUrl(result), window.location.href);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        throw new Error('导入模板下载链接无效');
+    const downloadUrl = await capabilityPlanningApi.value.downloadPlanningTemplate();
+    if (typeof downloadUrl === 'string' && downloadUrl.trim()) {
+      const openedWindow = window.open(downloadUrl, '_blank', 'noopener');
+      if (!openedWindow) {
+        window.location.href = downloadUrl;
       }
-      const opened = window.open(url.href, '_blank', 'noopener');
-      if (!opened) window.location.href = url.href;
     }
     showToast('已开始下载导入模板');
   } catch (error) {

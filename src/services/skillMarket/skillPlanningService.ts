@@ -535,7 +535,7 @@ export function normalizeHttpDownloadUrl(response: unknown): string {
   const data = unwrapResponseData<unknown>(response);
   if (typeof data === 'string') {
     const text = data.trim();
-    if(text) {
+    if (text) {
       return text;
     }
   }

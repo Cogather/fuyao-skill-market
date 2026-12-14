@@ -53,6 +53,6 @@ export function saveBlobResponse(response: unknown, fallbackName: string): void 
     link.remove();
   } finally {
     // 异步 revoke，避免 click 尚未触达下载就被回收
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 }

@@ -1765,7 +1765,7 @@
 .ops-skill-table-wrap::-webkit-scrollbar,
 .ops-top-card .ops-card-body::-webkit-scrollbar {
   width: 3px;
-  height: 3px;
+  height: 10px;
 }
 
 .ops-tree.board-org-tree::-webkit-scrollbar-thumb,
@@ -2581,7 +2581,7 @@
 
 .ops-dashboard .ops-dimension-scroll::-webkit-scrollbar {
   width: 3px;
-  height: 3px;
+  height: 10px;
 }
 
 .ops-dashboard .ops-dimension-scroll::-webkit-scrollbar-thumb {
@@ -4492,15 +4492,14 @@
 
 .skill-market-shell ::-webkit-scrollbar-thumb {
   border-radius: 8px;
-  background: var(--devui-line, #adb0b8);
+  background-color: var(--devui-line, #adb0b8);
 
 }
 
-.skill-market-shell ::-webkit-scrollbar-track
+.skill-market-shell ::-webkit-scrollbar-track,
 .skill-market-shell ::-webkit-scrollbar-corner {
-  background: transparent;
+  background-color: transparent;
 }
-
 
 .skill-market-shell.is-ops-embed-tab {
   height: 100vh;
@@ -4515,13 +4514,13 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
+  }
 
-    > .ops-embed-frame > .ops-embed-frame {
-      display: block;
-      width: 100%;
-      height: 100%;
-      border: 0;
-    }
+  > .ops-embed-wrap > .ops-embed-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
   }
 }
 

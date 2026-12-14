@@ -3268,12 +3268,12 @@ function handleSkillRequest(
       return fail('Skill 不存在', '');
     }
     const reqVersion = String(params.version ?? '').trim();
+    if (reqVersion && !(skill.versions ?? []).some((v) => v.version === reqVersion)) {
+      return fail('指定版本不存在', '');
+    }
     if (reqVersion) {
       const v = (skill.versions ?? []).find((x) => x.version === reqVersion);
-      if (!v) {
-        return fail('指定版本不存在', '');
-      }
-      if (v.unpublished) {
+      if (v && (v as { unpublished?: boolean }).unpublished) {
         return fail('该版本已下架，无法下载', '');
       }
     }
@@ -4237,34 +4237,11 @@ export function maybeHandleSkillBaseMockRequest<T>(
   }
 
   if (channel === 'skill' || channel === 'harnessSkill') {
-    if (method === 'get' && config.responseType === 'blob' && path.endsWith('/download/stream')) {
-      const legacy = handleSkillRequest('post', path.slice(0, -'/stream'.length), config);
-      if (!legacy?.meta.success || typeof legacy.data !== 'string') {
-        return Promise.reject(new Error(legacy?.meta.message || '下载失败'));
-      }
-      const url = legacy.data;
-      return fetch(url)
-        .then((response) => response.blob())
-        .then((blob) => mockBlobResponse(blob, config) as T)
-        .finally(() => URL.revokeObjectURL(url));
-    }
     const envelope = handleSkillRequest(method, path, config);
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   if (channel === 'skillDraft') {
     const envelope = handleSkillDraftRequest(method, path, config);
-    const downloadId = /^\/([^/]+)\/download$/.exec(path)?.[1];
-    if (method === 'post' && config.responseType === 'blob' && downloadId) {
-      const draft = findSkillDraft(downloadId);
-      if (!envelope?.meta.success || !draft) {
-        return Promise.reject(new Error(envelope?.meta.message || '草稿不存在'));
-      }
-      // Mock 草稿记录保留原有存储地址，二进制调用使用本地构造的附件。
-      const zip = new PizZip();
-      zip.file('SKILL.md', draft.skillMdContent);
-      const blob = zip.generate({ type: 'blob', mimeType: 'application/zip' });
-      return Promise.resolve(mockBlobResponse(blob, config) as T);
-    }
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   if (channel === 'api') {
@@ -4272,14 +4249,4 @@ export function maybeHandleSkillBaseMockRequest<T>(
     return envelope ? Promise.resolve(envelope as T) : null;
   }
   return null;
-}
-
-function mockBlobResponse(data: Blob, config: AxiosRequestConfig) {
-  return {
-    data,
-    status: 200,
-    statusText: 'OK',
-    headers: { 'content-type': data.type },
-    config,
-  };
 }

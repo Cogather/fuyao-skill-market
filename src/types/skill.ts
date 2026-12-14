@@ -89,7 +89,7 @@ export interface SkillVersionEntry {
 export type MarketPerspective = 'user' | 'admin';
 
 export type UserInnerTab =
-  'hot' | 'overview' | 'core' | 'releases' | 'org' | 'approval' | 'ops' | 'review';
+  'hot' | 'overview' | 'core' | 'releases' | 'org' | 'approval' | 'ops' | 'review' | 'planning';
 
 /** 市场总览 · 快捷入口 */
 export type OverviewQuickFilter =

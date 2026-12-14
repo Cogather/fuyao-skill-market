@@ -5,7 +5,6 @@ import { useRoute, useRouter } from 'vue-router';
 import SkillDetailDialog from '../../components/skill/SkillDetailDialog.vue';
 import SkillVersionManageDialog from '../../components/skill/SkillVersionManageDialog.vue';
 import type { SkillVersionListItemDto } from '../../services/skillMarket/apiTypes';
-import { extractBlob, parseFilename } from '../../services/skillMarket/blobDownload';
 import { skillBaseService, webfrondUrl } from '../../services/skillMarket/skillBaseService';
 import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
@@ -33,6 +32,8 @@ const innerTabAliases: Record<string, UserInnerTab> = {
   org: 'org',
   approval: 'approval',
   review: 'review',
+  planning: 'planning',
+  skillPlanning: 'planning'
 };
 
 const loading = ref(false);
@@ -386,18 +387,21 @@ async function downloadSkillVersion(version?: string): Promise<void> {
       params.version = targetVersion;
     }
     const response = await skillBaseService.downloadSkillStream(id, params);
-    const blob = extractBlob(response);
-    if (!blob) throw new Error('下载响应不是有效的二进制流');
+    const blob = (response && (response as any).data) || response;
+    if (!(blob instanceof Blob)) {
+      throw new Error('下载失败');
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = parseFilename(response, `skill-${id}.zip`);
+    link.download = `skill-${id}.zip`;
+    link.rel = 'noopener';
     try {
       document.body.appendChild(link);
       link.click();
     } finally {
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
     if (skillDetail.value) {
       const nextDownloads = Number(skillDetail.value.downloads ?? 0) + 1;
@@ -424,7 +428,9 @@ function goBackToMarket(): void {
     },
   });
   // 通知父页面
-  if (!webfrondUrl) return;
+  if (!webfrondUrl) {
+    return;
+  }
   window.parent.postMessage(
     {
       type: 'CHILD_TAB_CHANGE',

@@ -11,6 +11,7 @@
   --accent-border: rgba(47, 125, 246, 0.34);
   --social-bg: rgba(255, 255, 255, 0.66);
   --shadow: 0 16px 48px rgba(22, 34, 51, 0.08);
+
 /* Rolex colors */
   --rolex-hover-bg: #e9edfa;
   --theme-color: #1890ff;
@@ -115,7 +116,7 @@
 /* 滚动条统一样式：对齐 AgentPortal 应用广场（运行时实测值） */
 ::-webkit-scrollbar {
   width: 3px;
-  height: 3px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {

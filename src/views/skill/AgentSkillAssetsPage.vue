@@ -449,7 +449,9 @@ async function downloadExtension(): Promise<void> {
       extensionName,
       version,
     });
-    if (sequence !== extensionDownloadSequence) return;
+    if (sequence !== extensionDownloadSequence) {
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

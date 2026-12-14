@@ -190,7 +190,7 @@ async function downloadExistingData(): Promise<void> {
   try {
     const scope = buildTransferParams();
     if (props.assetType === 'Skill') {
-      openSkillExportResponse(await skillBaseService.exportAgentMasterManagement(scope));
+      openSkillExportResponse(await skillBaseService.exportSkillMasterManagement(scope));
     } else {
       const records = usesHttpHarnessAssetApi()
         ? []
