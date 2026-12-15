@@ -270,6 +270,11 @@ test('skill upload prefers the injected parent identity over the profile fallbac
 test('shell, Harness, and detail consumers use the injected parent identity', async () => {
   const { useSkillMarketStore } = await server.ssrLoadModule('/src/stores/skillMarketStore.ts');
   const { useProfileStore } = await server.ssrLoadModule('/src/stores/userStore.ts');
+  const { visibilityService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/visibilityService.ts',
+  );
+  visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
+  visibilityService.clearCache = () => {};
   const savedWindow = globalThis.window;
   const savedDocument = globalThis.document;
   let UserMarketShell;

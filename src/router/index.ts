@@ -3,6 +3,7 @@ import HarnessManagementPage from '../views/HarnessManagementPage.vue';
 import SkillMarketPage from '../views/SkillMarketPage.vue';
 import SkillDebugPage from '../views/skill/SkillDebugPage.vue';
 import SkillDetailPage from '../views/skill/SkillDetailPage.vue';
+import VisibilityManagementPage from '../views/skill/VisibilityManagementPage.vue';
 
 const legacyPlanningTabs = new Set([
   'planning',
@@ -40,6 +41,11 @@ const router = createRouter({
       path: '/harness-management',
       name: 'harness-management',
       component: HarnessManagementPage,
+    },
+    {
+      path: '/harness-visibility',
+      name: 'visibility-management',
+      component: VisibilityManagementPage,
     },
     {
       path: '/skill-detail/:skillId',

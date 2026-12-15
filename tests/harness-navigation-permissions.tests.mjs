@@ -37,6 +37,11 @@ try {
   const { skillBaseService } = await server.ssrLoadModule(
     '/src/services/skillMarket/skillBaseService.ts',
   );
+  const { visibilityService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/visibilityService.ts',
+  );
+  visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
+  visibilityService.clearCache = () => {};
   const { useSkillMarketStore } = await server.ssrLoadModule('/src/stores/skillMarketStore.ts');
   const { default: HarnessManagementPage } = await server.ssrLoadModule(
     '/src/views/HarnessManagementPage.vue',
