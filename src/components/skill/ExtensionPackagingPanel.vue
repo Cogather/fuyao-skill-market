@@ -240,7 +240,7 @@ async function download() {
   busy.value = true;
   mutationError.value = '';
   try {
-    const result = await getExtensionBypassDownload({ userId: requestUser, extensionName });
+    const blob = await getExtensionBypassDownload({ userId: requestUser, extensionName });
     if (
       sequence !== mutationSequence ||
       extensionName !== code.value ||
@@ -248,7 +248,15 @@ async function download() {
     ) {
       return;
     }
-    window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${extensionName}.zip`;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (cause) {
     if (sequence === mutationSequence) {
       mutationError.value = message(cause);

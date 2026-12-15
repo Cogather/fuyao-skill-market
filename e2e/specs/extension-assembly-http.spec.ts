@@ -241,10 +241,7 @@ async function setup(
 test.describe('Extension HTTP 发布组装', () => {
   test.skip(process.env.VITE_SKILL_MARKET_TRANSPORT !== 'http', '需要 HTTP 模式');
 
-  test('未发布 Extension 移除旁路后仍可下载完整包，折叠目录不影响下载', async ({
-    page,
-    context,
-  }) => {
+  test('未发布 Extension 移除旁路后仍可下载完整包，折叠目录不影响下载', async ({ page }) => {
     const { assembly, requests, failNext } = await setup(page);
     const checkbox = assembly.getByLabel('继承当前旁路文件');
     for (const inheritBypass of [true, false, true]) {
@@ -284,27 +281,19 @@ test.describe('Extension HTTP 发布组装', () => {
     const archive = new PizZip();
     archive.file('scene-code-001/.testagent/agents/review.md', '# Review');
     archive.file('scene-code-001/codeagent-extension.json', '{}');
-    await context.route('**/test-package.zip', (route) =>
-      route.fulfill({
-        contentType: 'application/zip',
-        headers: { 'content-disposition': 'attachment; filename="complete.zip"' },
-        body: archive.generate({ type: 'nodebuffer' }),
-      }),
-    );
     let downloadRequest: Request | undefined;
     await page.route('**/api/harness/extensions/bypass/download**', (route) => {
       downloadRequest = route.request();
       return route.fulfill({
-        json: {
-          code: 0,
-          data: { downloadUrl: new URL('/test-package.zip', page.url()).href, expireSeconds: 3600 },
-        },
+        contentType: 'application/zip',
+        body: archive.generate({ type: 'nodebuffer' }),
       });
     });
     const downloaded = page.waitForEvent('download');
     await button.click();
     const download = await downloaded;
     expect(await download.failure()).toBeNull();
+    expect(download.suggestedFilename()).toBe('scene-code-001.zip');
     const zip = new PizZip(await readFile((await download.path())!));
     expect(zip.file('scene-code-001/.testagent/agents/review.md')?.asText()).toBe('# Review');
     expect(zip.file('scene-code-001/codeagent-extension.json')).toBeTruthy();

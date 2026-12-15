@@ -172,9 +172,7 @@ export const extensionAssemblyHttp = {
     requireLayout(result.layoutMode);
     return result;
   },
-  download(
-    input: ExtensionBypassDownloadInput,
-  ): Promise<{ downloadUrl: string; expireSeconds: number }> {
+  download(input: ExtensionBypassDownloadInput): Promise<Blob> {
     return getExtensionBypassDownload({
       ...identityParams(input),
       inheritBypass: input.inheritBypass,

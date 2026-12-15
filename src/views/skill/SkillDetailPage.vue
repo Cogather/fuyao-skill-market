@@ -386,11 +386,23 @@ async function downloadSkillVersion(version?: string): Promise<void> {
     if (targetVersion) {
       params.version = targetVersion;
     }
-    const env = await skillBaseService.downloadSkill(params, id);
-    if (!env?.meta?.success || !env?.data) {
-      throw new Error(env?.message || env?.meta?.message || '下载失败');
+    const response = await skillBaseService.downloadSkillStream(id, params);
+    const blob = (response && (response as any).data) || response;
+    if (!(blob instanceof Blob)) {
+      throw new Error('下载失败');
     }
-    window.open(String(env.data));
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `skill-${id}.zip`;
+    link.rel = 'noopener';
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
     if (skillDetail.value) {
       const nextDownloads = Number(skillDetail.value.downloads ?? 0) + 1;
       skillDetail.value = {
@@ -416,6 +428,9 @@ function goBackToMarket(): void {
     },
   });
   // 通知父页面
+  if (!webfrondUrl) {
+    return;
+  }
   window.parent.postMessage(
     {
       type: 'CHILD_TAB_CHANGE',

@@ -2576,7 +2576,7 @@ function createSkillFromBody(body: Record<string, unknown>): MockSkillRecord {
 function createZipUrl(skill: MockSkillRecord): string {
   const zip = new PizZip();
   zip.file('SKILL.md', skill.skillMdContent || makeSkillMd(skill));
-  zip.file('README.md', `# ${skill.name}\n\n${skill.description}\n`);
+  zip.file('README.md', `# ${skill.name}\n\n${skill.description ?? ''}\n`);
   zip.folder('scripts')?.file('main.py', `print("hello from ${skill.name}")\n`);
   const blob = zip.generate({ type: 'blob', mimeType: 'application/zip' });
   return URL.createObjectURL(blob);
@@ -3262,7 +3262,7 @@ function handleSkillRequest(
   }
 
   const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
-  if (method === 'post' && downloadMatch) {
+  if (method === 'post' && downloadMatch?.[1]) {
     const skill = findSkill(downloadMatch[1]);
     if (!skill) {
       return fail('Skill 不存在', '');
@@ -3277,9 +3277,10 @@ function handleSkillRequest(
         return fail('该版本已下架，无法下载', '');
       }
     }
+    const url = createZipUrl(skill);
     skill.downloads = (skill.downloads ?? 0) + 1;
     skill.download_count = (skill.download_count ?? 0) + 1;
-    return ok(createZipUrl(skill));
+    return ok(url);
   }
 
   const statsMatch = /^\/([^/]+)\/download-stats$/.exec(path);
@@ -4084,7 +4085,7 @@ function handleSkillDraftRequest(
   }
 
   const downloadMatch = /^\/([^/]+)\/download$/.exec(path);
-  if (method === 'post' && downloadMatch) {
+  if (method === 'post' && downloadMatch?.[1]) {
     const draft = findSkillDraft(downloadMatch[1]);
     if (!draft) {
       return fail('草稿不存在', null);

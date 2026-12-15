@@ -66,6 +66,13 @@ async function prepareAssets(page: Page) {
       data = { successCount: 2, failCount: 0 };
     } else if (url.pathname.endsWith('/management/export')) {
       exports.push(request);
+      if (url.searchParams.get('dimType') === '产品级') {
+        return route.fulfill({
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          headers: { 'content-disposition': 'attachment; filename="assets.xlsx"' },
+          body: Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+        });
+      }
       data = `https://downloads.example.test${url.pathname}.xlsx`;
     } else if (url.pathname.endsWith('/management/query')) {
       catalogQueries.push(request);
@@ -171,6 +178,7 @@ test.describe('资产页导入导出弹窗 HTTP', () => {
         if (type === 'Skill' && level === '产品级') {
           await dialog.screenshot({ path: testInfo.outputPath('export-dialog.png') });
         }
+        const downloadEvent = level === '产品级' ? page.waitForEvent('download') : null;
         await download.click();
         await expect.poll(() => exports.length).toBe(1);
         const request = exports[0]!;
@@ -183,13 +191,18 @@ test.describe('资产页导入导出弹窗 HTTP', () => {
           dimCode: level === '产品级' ? 'b-target' : 'dept-b',
           dimName: level === '产品级' ? 'target-product' : '团队B',
         });
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () => (window as unknown as { __assetDownloadUrls: string[] }).__assetDownloadUrls,
-            ),
-          )
-          .toEqual([`https://downloads.example.test${path}.xlsx`]);
+        if (downloadEvent) {
+          const file = await downloadEvent;
+          expect(file.suggestedFilename()).toBe('assets.xlsx');
+        } else {
+          await expect
+            .poll(() =>
+              page.evaluate(
+                () => (window as unknown as { __assetDownloadUrls: string[] }).__assetDownloadUrls,
+              ),
+            )
+            .toEqual([`https://downloads.example.test${path}.xlsx`]);
+        }
         expect(imports).toHaveLength(0);
         expect(catalogQueries).toHaveLength(0);
         expect(lists.at(-1)!.postDataJSON()).toEqual(originalQuery);

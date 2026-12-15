@@ -1,7 +1,7 @@
+import type { AxiosResponse } from 'axios';
 import * as XLSX from 'xlsx';
 
 import type {
-  ApiEnvelope,
   BatchDeleteSkillPlanningSupplementBody,
   CreateAgentMasterManagementBody,
   CreateAgentPlanningSupplementBody,
@@ -142,7 +142,7 @@ type CapabilityHttpClient = {
     userId: string,
   ): Promise<unknown>;
   importPlanning(formData: FormData, params: SkillTransferParams): Promise<unknown>;
-  exportPlanning(params: SkillTransferParams): Promise<ApiEnvelope<string>>;
+  exportPlanning(params: SkillTransferParams): Promise<AxiosResponse>;
   queryCatalog(params: QuerySkillMasterManagementBody): Promise<unknown>;
   createCatalog(
     body: CapabilityCatalogCreateBody,
@@ -155,7 +155,7 @@ type CapabilityHttpClient = {
   deleteCatalog(id: string | number, userId: string): Promise<unknown>;
   batchDeleteCatalog(ids: Array<string | number>, userId: string): Promise<unknown>;
   importCatalog(formData: FormData, params: SkillTransferParams): Promise<unknown>;
-  exportCatalog(params: SkillTransferParams): Promise<ApiEnvelope<string>>;
+  exportCatalog(params: SkillTransferParams): Promise<AxiosResponse>;
 };
 
 const capabilityHttpClients: Record<MockHarnessCapabilityType, CapabilityHttpClient> = {
@@ -567,9 +567,8 @@ export async function importHttpCapabilityPlanning(
 export async function exportHttpCapabilityPlanning(
   type: MockHarnessCapabilityType,
   query: SkillPlanningQuery,
-): Promise<ApiEnvelope<string>> {
+): Promise<AxiosResponse> {
   const response = await capabilityHttpClients[type].exportPlanning(planningTransferParams(query));
-  assertHttpSuccess(response, `${label(type)} 规划导出失败`);
   return response;
 }
 

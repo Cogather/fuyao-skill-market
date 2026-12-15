@@ -421,24 +421,6 @@ async function checkDuplicateName(): Promise<void> {
   }
 }
 
-function storagePathSegment(value: string, fallback: string): string {
-  return (
-    value
-      .trim()
-      .replace(/[\\/:*?"<>|\s]+/g, '-')
-      .replace(/^-+|-+$/g, '') || fallback
-  );
-}
-
-function buildStorageFileDir(meta: ParsedSkillMeta): string {
-  return [
-    'fuyao',
-    'skills',
-    storagePathSegment(meta.name, 'uploaded-skill'),
-    storagePathSegment(meta.version, '1.0.0'),
-  ].join('/');
-}
-
 function clearParsedArchive(): void {
   parseError.value = '';
   parseWarnings.value = [];
@@ -601,15 +583,6 @@ const onSubmit = async (): Promise<void> => {
     const env = await skillBaseService.uploadSkillPackage(formData, uploadParams);
     if (!serviceSucceeded(env)) {
       parseError.value = serviceMessage(env, '上传失败');
-      return;
-    }
-    // 调用fuyao的uploadStorageFile接口
-    const storageFormData = new FormData();
-    storageFormData.append('uploadFile', file.value);
-    storageFormData.append('fileDir', buildStorageFileDir(parsed.value));
-    const storageEnv = await skillBaseService.uploadStorageFile(storageFormData);
-    if (!serviceSucceeded(storageEnv)) {
-      parseError.value = serviceMessage(storageEnv, '文件存储失败');
       return;
     }
     emit('submit', {

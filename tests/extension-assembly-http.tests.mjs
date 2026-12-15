@@ -107,19 +107,15 @@ try {
     method: 'POST',
     params: identity,
   });
-  response = {
-    code: 0,
-    data: { downloadUrl: 'https://example.test/file.zip', expireSeconds: 3600 },
-  };
+  const archive = new Blob(['zip'], { type: 'application/zip' });
+  response = { data: archive };
   for (const inheritBypass of [true, false]) {
-    assert.equal(
-      (await extensionAssemblyHttp.download({ ...identity, inheritBypass })).expireSeconds,
-      3600,
-    );
+    assert.equal(await extensionAssemblyHttp.download({ ...identity, inheritBypass }), archive);
     assert.deepEqual(calls.pop(), {
       url: '/extensions/bypass/download',
       method: 'GET',
       params: { ...identity, inheritBypass },
+      responseType: 'blob',
     });
   }
   const search = { userId: 'u1', keyword: 'unit', pageNum: 1, pageSize: 20 };

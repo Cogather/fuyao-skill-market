@@ -46,6 +46,7 @@ const source = (extensionName) => ({
   sourceDimName: 'Product A',
 });
 const cache = new Map();
+let downloads = [];
 async function loadSfc(filename) {
   if (cache.has(filename)) return cache.get(filename);
   const { descriptor } = parse(await readFile(filename, 'utf8'), { filename });
@@ -59,6 +60,10 @@ async function loadSfc(filename) {
       dependencies[imp.source] = { default: { render: () => Vue.h('span') } };
     } else if (imp.source.endsWith('.vue')) {
       dependencies[imp.source] = { default: await loadSfc(dependencyPath) };
+    } else if (imp.source.endsWith('blobDownload')) {
+      dependencies[imp.source] = {
+        saveBlobResponse: (blob, filename) => downloads.push({ blob, filename }),
+      };
     } else {
       dependencies[imp.source] = imp.source.endsWith('extensionBypassService')
         ? adapter
@@ -181,6 +186,7 @@ const scene = (code = 'scene-target') => ({
 async function mount(extra = {}, component = 'ExtensionPackagingPanel') {
   calls = [];
   handlers = {};
+  downloads = [];
   const Component = await loadSfc(path.resolve(`src/components/skill/${component}.vue`));
   const props = Vue.reactive({ userId: 'parent-user', scene: scene(), ...extra });
   const updates = [];
@@ -680,8 +686,6 @@ test('layout commits only server success, restores failure and refreshes source-
 
 test('zip upload renders accepted and ignored reasons, downloads lazily, clears with inline confirmation', async () => {
   const ctx = await mount();
-  const opened = [];
-  globalThis.window = { open: (...args) => opened.push(args) };
   try {
     assert.equal(call('getExtensionBypassDownload').length, 0);
     const input = find(ctx.root, 'upload');
@@ -695,15 +699,19 @@ test('zip upload renders accepted and ignored reasons, downloads lazily, clears 
     assert.equal(call('uploadExtensionBypass')[0].args[0].get('layout'), 'standard');
     assert.match(text(find(ctx.root, 'accepted-entries')), /docs\/guide.md/);
     assert.match(text(find(ctx.root, 'ignored-entries')), /target protected/);
-    handlers.getExtensionBypassDownload = () =>
-      success({ downloadUrl: 'https://example.com/one.zip', expireSeconds: 30 });
+    const firstArchive = new Blob(['first zip'], { type: 'application/zip' });
+    handlers.getExtensionBypassDownload = () => ({ data: firstArchive });
     await click(find(ctx.root, 'download'));
-    assert.deepEqual(opened[0], ['https://example.com/one.zip', '_blank', 'noopener,noreferrer']);
-    handlers.getExtensionBypassDownload = () =>
-      success({ downloadUrl: 'https://example.com/fresh.zip', expireSeconds: 30 });
+    const freshArchive = new Blob(['fresh zip'], { type: 'application/zip' });
+    handlers.getExtensionBypassDownload = () => ({ data: freshArchive });
     await click(find(ctx.root, 'download'));
     assert.equal(call('getExtensionBypassDownload').length, 2);
-    assert.equal(opened[1][0], 'https://example.com/fresh.zip');
+    assert.deepEqual(
+      downloads.map((item) => item.filename),
+      ['scene-target.zip', 'scene-target.zip'],
+    );
+    assert.equal(downloads[0].blob, firstArchive);
+    assert.equal(downloads[1].blob, freshArchive);
     await click(find(ctx.root, 'clear'));
     assert.equal(call('clearExtensionBypass').length, 0);
     await click(find(ctx.root, 'confirm-clear'));
@@ -714,7 +722,6 @@ test('zip upload renders accepted and ignored reasons, downloads lazily, clears 
     assert.ok(call('queryExtensionStructureTree').length >= 3);
   } finally {
     ctx.app.unmount();
-    delete globalThis.window;
   }
 });
 
@@ -722,23 +729,16 @@ test('published full package remains downloadable when the scene has no bypass',
   const publishedScene = scene();
   publishedScene.extension.version = '1.2.0';
   const ctx = await mount({ scene: publishedScene });
-  const opened = [];
-  globalThis.window = { open: (...args) => opened.push(args) };
   try {
-    handlers.getExtensionBypassDownload = () =>
-      success({ downloadUrl: 'https://example.com/package.zip', expireSeconds: 3600 });
+    const archive = new Blob(['zip'], { type: 'application/zip' });
+    handlers.getExtensionBypassDownload = () => ({ data: archive });
     const download = find(ctx.root, 'download');
     assert.equal(download.props.disabled, false);
     assert.match(text(download), /下载完整包/);
     await click(download);
-    assert.deepEqual(opened[0], [
-      'https://example.com/package.zip',
-      '_blank',
-      'noopener,noreferrer',
-    ]);
+    assert.deepEqual(downloads, [{ blob: archive, filename: 'scene-target.zip' }]);
   } finally {
     ctx.app.unmount();
-    delete globalThis.window;
   }
 });
 

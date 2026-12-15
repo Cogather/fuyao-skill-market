@@ -238,21 +238,23 @@ export function useExtensionHttpAssembly(
     error.value = '';
     layoutError.value = '';
     try {
-      const result = await extensionAssemblyHttp.download({
-        ...identity(),
+      const scope = identity();
+      const blob = await extensionAssemblyHttp.download({
+        ...scope,
         inheritBypass: model().inheritBypass !== false,
       });
       if (epoch !== generation) return false;
-      if (result.downloadUrl.startsWith('blob:')) {
-        const link = document.createElement('a');
-        link.href = result.downloadUrl;
-        link.download = `${identity().extensionName}.zip`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${scope.extensionName}.zip`;
+      link.rel = 'noopener';
+      try {
         document.body.appendChild(link);
         link.click();
+      } finally {
         link.remove();
-        setTimeout(() => URL.revokeObjectURL(result.downloadUrl), 60_000);
-      } else {
-        window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
       return true;
     } catch (cause) {

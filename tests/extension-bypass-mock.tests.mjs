@@ -18,15 +18,10 @@ function zipFile(name, entries) {
   return new File([bytes], name);
 }
 
-async function readDownload(result) {
-  assert.match(result.downloadUrl, /^blob:/);
-  try {
-    const response = await fetch(result.downloadUrl);
-    assert.equal(response.headers.get('content-type'), 'application/zip');
-    return new PizZip(await response.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(result.downloadUrl);
-  }
+async function readDownload(blob) {
+  assert.ok(blob instanceof Blob);
+  assert.equal(blob.type, 'application/zip');
+  return new PizZip(await blob.arrayBuffer());
 }
 
 try {
@@ -228,7 +223,6 @@ try {
   const draftPackage = await readDownload(bypassDownload);
   assert.ok(draftPackage.file(`${targetName}/docs/copied.md`));
   assert.ok(draftPackage.file(`${targetName}/codeagent-extension.json`));
-  assert.equal(bypassDownload.expireSeconds, 3600);
   const packageDownload = await mock.getExtensionBypassDownloadMock({
     userId,
     extensionName: sourceName,

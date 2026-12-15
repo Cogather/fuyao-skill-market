@@ -308,7 +308,7 @@ export async function queryExtensionStructureTree(
 
 export async function getExtensionBypassDownload(
   input: ExtensionBypassDownloadInput,
-): Promise<{ downloadUrl: string; expireSeconds: number }> {
+): Promise<Blob> {
   const scope = {
     ...identity(input),
     inheritBypass: input.inheritBypass ?? true,
@@ -317,18 +317,12 @@ export async function getExtensionBypassDownload(
   if (!transportIsHttp) {
     return extensionBypassMockAdapter.getExtensionBypassDownload(scope);
   }
-  const row = record(data(await skillBaseService.getExtensionBypassDownload(scope)));
-  const downloadUrl = requiredText(row.downloadUrl, 'downloadUrl');
-  let parsed: URL;
-  try {
-    parsed = new URL(downloadUrl);
-  } catch {
-    throw new Error('Extension 下载地址无效');
+  const response = await skillBaseService.getExtensionBypassDownload(scope);
+  const blob = (response as { data?: unknown })?.data;
+  if (!(blob instanceof Blob)) {
+    throw new Error('Extension 下载响应不是有效的二进制流');
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Extension 下载地址仅支持 HTTP(S)');
-  }
-  return { downloadUrl, expireSeconds: nonNegativeInteger(row.expireSeconds) };
+  return blob;
 }
 
 export async function inheritExtensionBypass(
