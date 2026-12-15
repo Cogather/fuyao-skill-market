@@ -324,6 +324,19 @@ try {
       assert.deepEqual(calls.at(-1).params, { userId: scope.userId });
     }
   });
+  await test('workflow list serializes tag names as repeated query parameters', async () => {
+    await api.queryHarnessWorkflowList({
+      userId: 'tester',
+      dimName: 'demo',
+      tagNames: ['T1', 'T2'],
+    });
+    const config = calls.at(-1);
+    assert.deepEqual(config.params.tagNames, ['T1', 'T2']);
+    assert.equal(
+      config.paramsSerializer.serialize(config.params),
+      'userId=tester&dimName=demo&tagNames=T1&tagNames=T2',
+    );
+  });
   const repository = await server.ssrLoadModule(
     '/src/services/skillMarket/businessScenarioDesignRepository.ts',
   );

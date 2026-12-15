@@ -186,15 +186,41 @@ async function mutate(
 
   try {
     if (transportIsHttp) {
+      const current = getCachedHidden(normalizedUserId) ?? (await queryHidden(normalizedUserId));
+      let nextDeptCodes: string[];
+      let nextProducts: VisibilityProduct[];
+      if (action === 'hide') {
+        nextDeptCodes = [...new Set([...current.deptCodes, ...body.deptCodes])];
+        const productMap = new Map(
+          current.products.map((product) => [product.productCode, product]),
+        );
+        body.products.forEach((product) => productMap.set(product.productCode, product));
+        nextProducts = [...productMap.values()];
+      } else {
+        const removedDepartments = new Set(body.deptCodes);
+        const removedProducts = new Set(body.products.map((product) => product.productCode));
+        nextDeptCodes = current.deptCodes.filter((code) => !removedDepartments.has(code));
+        nextProducts = current.products.filter(
+          (product) => !removedProducts.has(product.productCode),
+        );
+      }
       assertVisibilitySuccess(
         await httpRequest.harnessApi({
-          url: `/visibility/${action}`,
+          url: '/visibility/hidden',
           method: 'PUT',
-          data: { userId: normalizedUserId, ...body },
+          data: {
+            userId: normalizedUserId,
+            deptCodes: nextDeptCodes,
+            products: nextProducts,
+          },
         }),
         action === 'hide' ? '隐藏失败' : '取消隐藏失败',
         true,
       );
+      hiddenCache.set(normalizedUserId, {
+        deptCodes: [...nextDeptCodes],
+        products: nextProducts.map((product) => ({ ...product })),
+      });
       return;
     }
 

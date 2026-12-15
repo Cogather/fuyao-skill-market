@@ -133,39 +133,74 @@ try {
     assert.equal(visibilityService.getCachedHidden('w0002'), undefined);
   });
 
-  await test('hide and unhide send PUT contracts with normalized departments and products', async () => {
+  await test('hide and unhide merge the current blacklist before full replacement without losing other items', async () => {
     const calls = [];
+    visibilityService.clearCache();
     request.harnessApi = async (config) => {
       calls.push(config);
+      if (config.method === 'GET') {
+        return {
+          meta: { success: true },
+          data: {
+            deptCodes: ['D0'],
+            products: [{ productCode: 'P0', productName: '原有产品' }],
+          },
+        };
+      }
       return { meta: { success: true }, data: null };
     };
     await visibilityService.hide('w0001', {
       deptCodes: ['D1', 'D1', ''],
       products: [{ productCode: 'P1', productName: '产品一' }],
     });
-    assert.equal(calls[0].url, '/visibility/hide');
-    assert.equal(calls[0].method, 'PUT');
-    assert.deepEqual(calls[0].data, {
-      userId: 'w0001',
-      deptCodes: ['D1'],
-      products: [{ productCode: 'P1', productName: '产品一' }],
-    });
-    await visibilityService.unhide('w0001', { products: [{ productCode: 'P1' }] });
-    assert.equal(calls[1].url, '/visibility/unhide');
+    assert.equal(calls[0].url, '/visibility/hidden');
+    assert.equal(calls[0].method, 'GET', 'an uncached mutation must read the current blacklist');
+    assert.equal(calls[1].url, '/visibility/hidden');
     assert.equal(calls[1].method, 'PUT');
     assert.deepEqual(calls[1].data, {
       userId: 'w0001',
-      deptCodes: [],
-      products: [{ productCode: 'P1', productName: 'P1' }],
+      deptCodes: ['D0', 'D1'],
+      products: [
+        { productCode: 'P0', productName: '原有产品' },
+        { productCode: 'P1', productName: '产品一' },
+      ],
     });
+    assert.deepEqual(visibilityService.getCachedHidden('w0001'), {
+      deptCodes: ['D0', 'D1'],
+      products: [
+        { productCode: 'P0', productName: '原有产品' },
+        { productCode: 'P1', productName: '产品一' },
+      ],
+    });
+
+    await visibilityService.unhide('w0001', { products: [{ productCode: 'P1' }] });
+    assert.equal(calls[2].url, '/visibility/hidden');
+    assert.equal(calls[2].method, 'PUT');
+    assert.deepEqual(calls[2].data, {
+      userId: 'w0001',
+      deptCodes: ['D0', 'D1'],
+      products: [{ productCode: 'P0', productName: '原有产品' }],
+    });
+    await visibilityService.unhide('w0001', { deptCodes: ['D1'] });
+    assert.deepEqual(calls[3].data, {
+      userId: 'w0001',
+      deptCodes: ['D0'],
+      products: [{ productCode: 'P0', productName: '原有产品' }],
+    });
+    assert.equal(
+      calls.some((config) => ['/visibility/hide', '/visibility/unhide'].includes(config.url)),
+      false,
+      'legacy mutation routes must never be called',
+    );
+
     request.harnessApi = async (config) => {
       calls.push(config);
       return null;
     };
     await visibilityService.hide('w0001', { deptCodes: ['D2'] });
-    assert.equal(calls.length, 3, 'a 204-style empty success response must be accepted');
+    assert.equal(calls.length, 5, 'a 204-style empty success response must be accepted');
     await assert.rejects(() => visibilityService.hide('w0001', {}), /请选择/);
-    assert.equal(calls.length, 3, 'empty mutations must not reach the server');
+    assert.equal(calls.length, 5, 'empty mutations must not reach the server');
   });
 
   await test('403 VISIBILITY_NOT_ADMIN is recognized and clears the cached hidden response', async () => {

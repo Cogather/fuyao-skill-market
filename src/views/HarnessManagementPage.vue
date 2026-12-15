@@ -300,12 +300,7 @@ const scenarioWorkspace = createHarnessScenarioWorkspace(() => ({
   // 场景设计的产品级和部门级均受管理权限约束；工作流列表可以按上级部门筛选。
   restrictToAllowedDepartments:
     restrictToPermissionDepartments.value && workspaceFilterTab.value === 'scenarios',
-  departmentMaxLevel:
-    workspaceFilterTab.value === 'scenarios'
-      ? Number.POSITIVE_INFINITY
-      : workspaceFilterTab.value === 'workflows'
-        ? 4
-        : undefined,
+  departmentMaxLevel: Number.POSITIVE_INFINITY,
   readOnlyDepartmentSelection: workspaceFilterTab.value === 'workflows',
   filterKey: workspaceFilterTab.value,
 }));

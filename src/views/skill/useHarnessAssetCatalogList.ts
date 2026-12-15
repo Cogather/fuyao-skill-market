@@ -83,7 +83,7 @@ export function useHarnessAssetCatalogList(
 ) {
   const { api, transportIsHttp } = options;
   const assetPageSize = transportIsHttp ? 30 : 24;
-  const listDepartmentMaxLevel = transportIsHttp ? 4 : 6;
+  const listDepartmentMaxLevel = Number.POSITIVE_INFINITY;
 
   const filter = ref<HarnessAssetFilter>('Agent');
   const assetSearchQuery = ref('');

@@ -7,7 +7,7 @@ const path = http
   ? ['部门根', '产品线', '业务部', '研发组', '交付小组', '执行分组', '项目组', '实施小组']
   : ['部门1', '平台产品线', '平台工具组', 'DevOps部', '持续交付组', '流水线平台小组'];
 const departmentDepth = path.length;
-const productDepth = http ? 4 : 6;
+const productDepth = departmentDepth;
 const deepestCode = `dept-${departmentDepth + 2}`;
 
 async function selectTabDepartment(page: Page, tab: string, depth: number) {
@@ -283,7 +283,7 @@ async function chooseDeepest(page: Page, trigger: Locator, depth: number) {
   await expect(trigger).toContainText(path[depth - 1]!);
 }
 
-test('场景 HTTP 产品级限四层、部门级支持完整八层，Mock 保持原深度', async ({ page }) => {
+test('场景 HTTP 产品级与部门级均支持完整深度，Mock 保持原深度', async ({ page }) => {
   const requests = await prepare(page);
   const panel = page.locator('#harness-panel-scenarios');
   const level = panel.getByLabel('选择层级', { exact: true });
@@ -304,7 +304,7 @@ test('场景 HTTP 产品级限四层、部门级支持完整八层，Mock 保持
       .toBe(deepestCode);
   }
   await selectHarnessOption(level, '产品级');
-  if (http) await expect(department).not.toContainText(path[productDepth]!);
+  if (http) await expect(department).toContainText(path.at(-1)!);
   await chooseDeepest(page, department, productDepth);
   if (http) {
     await expect
@@ -326,7 +326,7 @@ test('HTTP 部门树只有四层时按实际层数展示', async ({ page }) => {
   await chooseDeepest(page, panel.getByRole('button', { name: '选择部门', exact: true }), 4);
 });
 
-test('工作流与资产顶部筛选 HTTP 限四层，Mock 保持原深度', async ({ page }) => {
+test('工作流与资产顶部筛选 HTTP 支持完整深度，Mock 保持原深度', async ({ page }) => {
   const requests = await prepare(page);
   for (const tab of ['workflows', 'assets']) {
     await page.locator(`#harness-tab-${tab}`).click();
@@ -350,7 +350,7 @@ test('工作流与资产顶部筛选 HTTP 限四层，Mock 保持原深度', asy
             ? new URL(request.url()).searchParams.get('dimName')
             : request.postDataJSON().deptCode;
         })
-        .toBe(tab === 'workflows' ? path.slice(0, 4).join('/') : 'dept-6');
+        .toBe(tab === 'workflows' ? path.join('/') : deepestCode);
     }
   }
   await page.locator('#harness-tab-scenarios').click();
@@ -363,7 +363,7 @@ test('工作流与资产顶部筛选 HTTP 限四层，Mock 保持原深度', asy
   );
 });
 
-test('HTTP 顶部筛选归一化深层默认值，返回场景仍保留部门级权限和完整深度', async ({ page }) => {
+test('HTTP 顶部筛选保留深层默认值，返回场景仍保留部门级权限和完整深度', async ({ page }) => {
   test.skip(!http, '需要 HTTP 模式');
   const requests = await prepare(page, path, path.slice(0, 5));
   const scenarios = page.locator('#harness-panel-scenarios');
@@ -376,9 +376,9 @@ test('HTTP 顶部筛选归一化深层默认值，返回场景仍保留部门级
     const department = page
       .locator(`#harness-panel-${tab}`)
       .getByRole('button', { name: '选择部门', exact: true });
-    await expect(department).toContainText(path[3]!);
-    await expect(department).not.toContainText(path[4]!);
-    await chooseDeepest(page, department, 4);
+    await expect(department).toContainText(path[4]!);
+    await expect(department).not.toContainText(path[5]!);
+    await chooseDeepest(page, department, departmentDepth);
     await department.click();
     const picker = page.getByRole('listbox');
     await picker
@@ -395,13 +395,15 @@ test('HTTP 顶部筛选归一化深层默认值，返回场景仍保留部门级
   const workflowScopes = requests
     .filter((item) => new URL(item.url()).pathname.endsWith('/workflow/list'))
     .map((item) => new URL(item.url()).searchParams.get('dimName'));
-  expect(workflowScopes).toContain(path.slice(0, 4).join('/'));
-  expect(workflowScopes.every((scope) => (scope?.split('/').length ?? 0) <= 4)).toBe(true);
+  expect(workflowScopes).toContain(path.slice(0, 5).join('/'));
+  expect(workflowScopes).toContain(path.join('/'));
+  expect(workflowScopes).toContain(path.slice(0, 3).join('/'));
   const assetScopes = requests
     .filter((item) => new URL(item.url()).pathname.endsWith('/components/query'))
     .map((item) => item.postDataJSON().deptCode);
-  expect(assetScopes).toContain('dept-6');
-  expect(assetScopes.every((code) => ['dept-5', 'dept-6'].includes(code))).toBe(true);
+  expect(assetScopes).toContain('dept-7');
+  expect(assetScopes).toContain(deepestCode);
+  expect(assetScopes).toContain('dept-5');
 
   await page.locator('#harness-tab-scenarios').click();
   await expect(scenarios.getByLabel('选择层级', { exact: true })).toHaveAttribute(
@@ -424,7 +426,7 @@ test('HTTP 顶部筛选归一化深层默认值，返回场景仍保留部门级
 });
 
 for (const type of ['Agent', 'Skill', 'Command']) {
-  test(`${type} 新增、导入、导出产品级限四层，部门级深度与请求一致`, async ({ page }) => {
+  test(`${type} 新增、导入、导出产品级与部门级均支持完整深度`, async ({ page }) => {
     const requests = await prepare(page);
     await page.locator('#harness-tab-assets').click();
     await page.getByRole('button', { name: type, exact: true }).click();
@@ -440,7 +442,7 @@ for (const type of ['Agent', 'Skill', 'Command']) {
       await selectHarnessOption(level, '部门级');
       await chooseDeepest(page, department, departmentDepth);
       await selectHarnessOption(level, '产品级');
-      if (http) await expect(department).not.toContainText(path[productDepth]!);
+      if (http) await expect(department).toContainText(path.at(-1)!);
       await chooseDeepest(page, department, productDepth);
       if (http) {
         await expect
@@ -459,7 +461,7 @@ for (const type of ['Agent', 'Skill', 'Command']) {
         .click();
       await expect(level).toHaveAttribute('data-value', '产品级');
       await expect(department).toContainText(path[productDepth - 1]!);
-      if (http) await expect(department).not.toContainText(path[productDepth]!);
+      if (http) await expect(department).toContainText(path.at(-1)!);
       await selectHarnessOption(level, '部门级');
       await chooseDeepest(page, department, departmentDepth);
       await dialog.getByRole('button', { name: '取消', exact: true }).click();

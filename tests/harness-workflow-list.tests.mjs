@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import {
   computed,
   createRenderer,
+  createSSRApp,
   h,
   nextTick,
   reactive,
@@ -11,6 +12,7 @@ import {
   ssrContextKey,
 } from 'vue';
 import { createServer } from 'vite';
+import { renderToString } from '@vue/server-renderer';
 
 process.env.VITE_SKILL_MARKET_TRANSPORT = 'http';
 const originalDocument = globalThis.document;
@@ -51,6 +53,7 @@ const row = (flowName, status = '待发布') => ({
   targetOrgName: '发布组织',
   latestPublishTime: '2026-09-15 10:20:30',
   latestVersion: '1.3.0',
+  tags: ['AI 提效', '研发效能'],
 });
 const settle = async () => {
   await nextTick();
@@ -163,6 +166,7 @@ try {
     assert.equal(state.visibleRows.value[0].departmentName, '-');
     assert.equal(state.visibleRows.value[0].commandCount, 7);
     assert.equal(state.visibleRows.value[0].scenarioPath, '研发 / 接口生成');
+    assert.deepEqual(state.visibleRows.value[0].tags, ['AI 提效', '研发效能']);
     assert.equal(state.visibleRows.value[0].status, '待发布');
     assert.equal(inventoryCalls(), 0);
     state.page.value = 2;
@@ -189,6 +193,80 @@ try {
       pageNo: 1,
       pageSize: 10,
     });
+  });
+
+  await test('Workflow table renders changed states and keeps the tag filter inside the tag header', async () => {
+    const rows = [
+      { ...row('changed-yes', '已发布'), changed: true },
+      { ...row('changed-no', '已发布'), changed: false },
+      { ...row('changed-unknown', '已发布'), changed: null },
+    ];
+    api.queryHarnessWorkflowList = async () =>
+      success({ total: 3, pageNo: 1, pageSize: 10, list: rows });
+    const { workspace } = mount();
+    await settle();
+    app?.unmount();
+    app = undefined;
+
+    const originalSetup = Page.setup;
+    try {
+      Page.setup = (props, context) => {
+        const state = originalSetup(props, context);
+        state.inventoryLoading.value = false;
+        state.inventoryError.value = '';
+        state.httpRows.value = rows;
+        state.httpTotal.value = rows.length;
+        return state;
+      };
+      const html = await renderToString(
+        createSSRApp(Page, { workspace, active: true, userId: 'workflow-reader' }),
+      );
+      assert.match(html, /是否变更/);
+      assert.match(html, /class="is-changed wf-changed-badge"[^>]*>\s*是\s*<\/span>/);
+      assert.match(html, /class="wf-changed-badge"[^>]*>\s*否\s*<\/span>/);
+      assert.match(html, /class="wf-changed-badge"[^>]*>\s*-\s*<\/span>/);
+      assert.match(
+        html,
+        /<div class="wf-tag-th"[\s\S]*?<details class="workflow-tag-filter"/,
+        'tag filter must be rendered beside the tag column heading',
+      );
+      const selector = html.match(/<section class="dept-product-selector"[\s\S]*?<\/section>/)?.[0];
+      assert.ok(selector);
+      assert.doesNotMatch(
+        selector,
+        /workflow-tag-filter/,
+        'the top department/product selector must no longer contain the tag filter',
+      );
+    } finally {
+      Page.setup = originalSetup;
+    }
+  });
+
+  await test('Tag filters send repeated tag names, reset pagination and omit empty selections', async () => {
+    const requests = [];
+    api.queryHarnessWorkflowList = async (params) => {
+      requests.push(params);
+      return success({
+        total: 20,
+        pageNo: params.pageNo,
+        pageSize: 10,
+        list: [row(`tag-page-${params.pageNo}`)],
+      });
+    };
+    const { state } = mount();
+    await settle();
+    assert.equal(Object.hasOwn(requests[0], 'tagNames'), false);
+
+    state.page.value = 2;
+    await settle();
+    state.tagFilter.value = ['AI 提效', '研发效能'];
+    await settle();
+    assert.equal(state.page.value, 1);
+    assert.deepEqual(requests.at(-1).tagNames, ['AI 提效', '研发效能']);
+
+    state.clearTagFilter();
+    await settle();
+    assert.equal(Object.hasOwn(requests.at(-1), 'tagNames'), false);
   });
 
   await test('Page size changes reset HTTP pagination and page jumps stay within the result range', async () => {

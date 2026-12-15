@@ -50,13 +50,16 @@ export interface SceneOptionGroupsParams {
   dimName: string;
 }
 
-export interface SceneOptionGroupRow {
-  deptCode: string;
-  deptName: string;
+export interface ScenePair {
   firstScene: string;
-  firstSceneDescription?: string | null;
   secondScene: string;
   tags: string[];
+}
+
+export interface SceneOptionGroupRow extends ScenePair {
+  deptCode: string;
+  deptName: string;
+  firstSceneDescription?: string | null;
   sort: number;
   referenceCount: number;
 }
