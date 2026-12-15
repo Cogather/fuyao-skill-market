@@ -67,6 +67,19 @@ try {
   const { skillBaseService } = await server.ssrLoadModule(
     '/src/services/skillMarket/skillBaseService.ts',
   );
+  const { harnessDeptTreeService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/harnessDeptTreeService.ts',
+  );
+  harnessDeptTreeService.get = async () => [
+    {
+      id: 'D1',
+      deptCode: 'D1',
+      name: '研发部',
+      path: '研发部',
+      levelNo: 1,
+      children: [],
+    },
+  ];
 
   async function mount(component, props = {}) {
     const pinia = createPinia();

@@ -42,6 +42,23 @@ try {
   );
   visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
   visibilityService.clearCache = () => {};
+  const { harnessDeptTreeService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/harnessDeptTreeService.ts',
+  );
+  const departmentTreeCalls = [];
+  harnessDeptTreeService.get = async (userId, rootDeptCode) => {
+    departmentTreeCalls.push({ userId, rootDeptCode });
+    return [
+      {
+        id: 'dept-root',
+        deptCode: 'dept-root',
+        name: '研发部',
+        path: '研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
+  };
   const { useSkillMarketStore } = await server.ssrLoadModule('/src/stores/skillMarketStore.ts');
   const { default: HarnessManagementPage } = await server.ssrLoadModule(
     '/src/views/HarnessManagementPage.vue',
@@ -97,7 +114,7 @@ try {
       {
         deptId: 'dept-root',
         deptCode: 'dept-root',
-        deptName: '研发部',
+        deptName: '门户注入树（不得作为管理页数据源）',
         deptLevel: 1,
         children: [],
       },
@@ -113,12 +130,20 @@ try {
     app.use(pinia);
     app.provide(ssrContextKey, { modules: new Set() });
     app.mount({});
-    await settle();
+    for (let attempt = 0; attempt < 50 && !state.permissionContextReady.value; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settle();
+    }
     return { app, state };
   }
 
   const alwaysVisibleTabKeys = ['workflows', 'capabilities', 'assets', 'tasks'];
   const taskOnly = await mountHarness({ ownedOrgs: [], adminOrgs: [] });
+  assert.equal(taskOnly.state.departmentTree.value[0].name, '研发部');
+  assert.deepEqual(departmentTreeCalls[0], {
+    userId: 'permission-user',
+    rootDeptCode: 'dept-root',
+  });
   assert.deepEqual(
     taskOnly.state.visibleHarnessTabs.value.map((tab) => tab.key),
     ['scenarios', ...alwaysVisibleTabKeys],
