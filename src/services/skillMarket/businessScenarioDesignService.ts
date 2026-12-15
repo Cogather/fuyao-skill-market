@@ -97,6 +97,18 @@ interface updateSceneMetadataBody {
   flowDescription?: string;
 }
 
+function serializeWorkflowListParams(params: Record<string, unknown>): string {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    const values = Array.isArray(value) ? value : [value];
+    values.forEach((item) => {
+      if (item !== undefined && item !== null) searchParams.append(key, String(item));
+    });
+  });
+  return searchParams.toString();
+}
+
 export const harnessWorkflowService = {
   searchScenes: (params: WorkflowSceneSearchQuery): Promise<unknown> =>
     httpRequest.harnessApi({ url: '/scenes/search', method: 'GET', params }),
@@ -301,6 +313,7 @@ export const harnessWorkflowService = {
     productCode?: string;
     status?: string;
     keyword?: string;
+    tagNames?: string[];
     pageNo?: number;
     pageSize?: number;
   }): Promise<any> => {
@@ -308,6 +321,7 @@ export const harnessWorkflowService = {
       url: '/workflow/list',
       method: 'GET',
       params: params,
+      paramsSerializer: { serialize: serializeWorkflowListParams },
     });
   },
 

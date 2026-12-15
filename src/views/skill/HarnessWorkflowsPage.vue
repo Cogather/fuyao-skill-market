@@ -15,6 +15,7 @@ import {
 } from '@/services/skillMarket/harnessWorkflowListService';
 import type { ExtensionReleaseContext } from '@/services/skillMarket/extensionPublishHttp';
 import { useHarnessFilterMemory } from '@/composables/useHarnessFilterMemory';
+import { listSceneTags } from '@/services/skillMarket/sceneTagService';
 
 const props = withDefaults(
   defineProps<{
@@ -70,6 +71,7 @@ type WorkflowDisplayRow = {
   targetOrgName?: string | null;
   latestPublishTime?: string | null;
   latestVersion?: string | null;
+  tags: string[];
   commands: HarnessWorkflowCommand[];
 };
 const view = ref<WorkflowPageView>('list');
@@ -81,6 +83,11 @@ const productFilter = useHarnessFilterMemory(
   () => '',
 );
 const statusFilter = ref<StatusFilter>('全部');
+const tagFilter = ref<string[]>([]);
+const tagOptions = ref<string[]>([]);
+const tagOptionsLoading = ref(false);
+const tagOptionsError = ref('');
+let tagOptionsLoaded = false;
 const page = ref(1);
 const jumpPage = ref<string | number>('1');
 const inventoryLoading = ref(false);
@@ -108,6 +115,7 @@ const httpQuery = computed<HarnessWorkflowListQuery | null>(() => {
     ...workflowListScope.value,
     ...(product?.code ? { productCode: product.code } : {}),
     ...(statusFilter.value !== '全部' ? { status: statusFilter.value } : {}),
+    ...(tagFilter.value.length ? { tagNames: [...tagFilter.value] } : {}),
     pageNo: page.value,
     pageSize: pageSize.value,
   };
@@ -140,6 +148,37 @@ const scopedWorkflows = computed(() =>
   }),
 );
 
+function workflowTags(workflow: Workflow): string[] {
+  const scenario = scenarioById.value.get(workflow.scenarioId);
+  const parent = scenario?.parentId ? scenarioById.value.get(scenario.parentId) : undefined;
+  return [...(parent?.tags ?? scenario?.tags ?? [])];
+}
+
+async function loadTagOptions(force = false): Promise<void> {
+  if (tagOptionsLoading.value || (tagOptionsLoaded && !force)) return;
+  tagOptionsLoading.value = true;
+  tagOptionsError.value = '';
+  try {
+    const tags = await listSceneTags();
+    tagOptions.value = [
+      ...new Set(tags.map((tag) => tag.name.trim()).filter((name) => Boolean(name))),
+    ];
+    tagOptionsLoaded = true;
+  } catch (caught) {
+    tagOptionsError.value = caught instanceof Error ? caught.message : '标签加载失败';
+  } finally {
+    tagOptionsLoading.value = false;
+  }
+}
+
+function onTagFilterToggle(event: Event): void {
+  if ((event.currentTarget as HTMLDetailsElement).open) void loadTagOptions();
+}
+
+function clearTagFilter(): void {
+  tagFilter.value = [];
+}
+
 function normalizeWorkflowStatus(status: unknown, releaseCount = 0): WorkflowStatus {
   const normalized = String(status ?? '')
     .trim()
@@ -157,9 +196,12 @@ function statusOf(workflow: Workflow): WorkflowStatus {
   return normalizeWorkflowStatus(workflow.status, workflow.releaseCount);
 }
 const filteredWorkflows = computed(() =>
-  statusFilter.value === '全部'
-    ? scopedWorkflows.value
-    : scopedWorkflows.value.filter((workflow) => statusOf(workflow) === statusFilter.value),
+  scopedWorkflows.value.filter((workflow) => {
+    if (statusFilter.value !== '全部' && statusOf(workflow) !== statusFilter.value) return false;
+    if (!tagFilter.value.length) return true;
+    const tags = workflowTags(workflow);
+    return tagFilter.value.some((tag) => tags.includes(tag));
+  }),
 );
 const totalRows = computed(() => (isHttp ? httpTotal.value : filteredWorkflows.value.length));
 const totalPages = computed(() => Math.max(1, Math.ceil(totalRows.value / pageSize.value)));
@@ -207,6 +249,7 @@ const visibleRows = computed<WorkflowDisplayRow[]>(() => {
       targetOrgName: row.targetOrgName,
       latestPublishTime: row.latestPublishTime,
       latestVersion: row.latestVersion,
+      tags: [...(row.tags ?? [])],
       commands: [],
     }));
   }
@@ -244,6 +287,7 @@ const visibleRows = computed<WorkflowDisplayRow[]>(() => {
         targetOrgName: null,
         latestPublishTime: null,
         latestVersion: null,
+        tags: workflowTags(workflow),
         commands: (workflow.commands ?? []).map((command) => ({
           name: command.name,
           description: command.description || '',
@@ -410,7 +454,7 @@ function goToPage() {
 watch(page, (currentPage) => {
   jumpPage.value = String(currentPage);
 });
-watch([productFilter, statusFilter], () => {
+watch([productFilter, statusFilter, tagFilter], () => {
   page.value = 1;
 });
 watch(totalPages, (lastPage) => {
@@ -484,6 +528,7 @@ function selectDept(id: string) {
   selectDepartment(id);
   productFilter.value = '';
   statusFilter.value = '全部';
+  tagFilter.value = [];
   page.value = 1;
 }
 
@@ -529,6 +574,42 @@ onBeforeUnmount(() => {
             ]"
           />
         </template>
+        <details class="workflow-tag-filter" @toggle="onTagFilterToggle">
+          <summary aria-label="按标签筛选工作流">
+            <span class="workflow-tag-filter__summary-text">
+              {{ tagFilter.length ? `已选 ${tagFilter.length} 个标签` : '全部标签' }}
+            </span>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </summary>
+          <div class="workflow-tag-filter__panel">
+            <div class="workflow-tag-filter__header">
+              <span>选择标签（可多选）</span>
+              <button type="button" :disabled="!tagFilter.length" @click="clearTagFilter">
+                清空
+              </button>
+            </div>
+            <p v-if="tagOptionsLoading" class="workflow-tag-filter__feedback" role="status">
+              标签加载中…
+            </p>
+            <div
+              v-else-if="tagOptionsError"
+              class="workflow-tag-filter__feedback is-error"
+              role="alert"
+            >
+              <span>{{ tagOptionsError }}</span>
+              <button type="button" @click="loadTagOptions(true)">重试</button>
+            </div>
+            <div v-else class="workflow-tag-filter__options">
+              <label v-for="tag in tagOptions" :key="tag" class="workflow-tag-filter__option">
+                <input v-model="tagFilter" type="checkbox" :value="tag" />
+                <span>{{ tag }}</span>
+              </label>
+              <p v-if="!tagOptions.length" class="workflow-tag-filter__feedback">暂无可选标签</p>
+            </div>
+          </div>
+        </details>
       </section>
 
       <p v-if="pageLoading" class="inventory-feedback" role="status">
@@ -595,13 +676,17 @@ onBeforeUnmount(() => {
               <path d="m21 21 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             </svg>
             <div class="empty-title">
-              {{ statusFilter === '全部' ? '暂无工作流' : '该状态下暂无工作流' }}
+              {{
+                statusFilter === '全部' && !tagFilter.length
+                  ? '暂无工作流'
+                  : '当前筛选条件下暂无工作流'
+              }}
             </div>
             <p class="empty-hint">
               {{
-                statusFilter === '全部'
+                statusFilter === '全部' && !tagFilter.length
                   ? '切换范围，或从业务场景开始设计。'
-                  : '切换到其他状态看看。'
+                  : '切换到其他筛选条件看看。'
               }}
             </p>
           </div>
@@ -618,6 +703,7 @@ onBeforeUnmount(() => {
                     <th scope="col">部门 / 产品</th>
                     <th scope="col">状态</th>
                     <th scope="col">所属业务场景</th>
+                    <th scope="col">标签</th>
                     <th scope="col">Command 入口</th>
                     <th scope="col">操作</th>
                   </tr>
@@ -640,6 +726,13 @@ onBeforeUnmount(() => {
                       </span>
                     </td>
                     <td :title="row.scenarioDescription">{{ row.scenarioPath }}</td>
+                    <td class="wf-tags">
+                      <div v-if="row.tags.length" class="wf-tag-list">
+                        <span v-for="tag in row.tags" :key="tag" class="wf-tag" :title="tag">
+                          {{ tag }}
+                        </span>
+                      </div>
+                    </td>
                     <td>
                       <div class="wf-command-entry">
                         <span class="wf-count-pill">{{
@@ -935,6 +1028,118 @@ onBeforeUnmount(() => {
 .product-select:hover {
   border-color: var(--blue);
 }
+.workflow-tag-filter {
+  position: relative;
+  flex: 0 0 180px;
+  width: 180px;
+}
+.workflow-tag-filter summary {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+  list-style: none;
+}
+.workflow-tag-filter summary::-webkit-details-marker {
+  display: none;
+}
+.workflow-tag-filter summary:hover,
+.workflow-tag-filter[open] summary {
+  border-color: var(--blue);
+}
+.workflow-tag-filter summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.workflow-tag-filter__summary-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workflow-tag-filter summary svg {
+  width: 16px;
+  flex: 0 0 16px;
+  transition: transform 140ms;
+}
+.workflow-tag-filter[open] summary svg {
+  transform: rotate(180deg);
+}
+.workflow-tag-filter__panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(340px, calc(100vw - 32px));
+  max-height: 320px;
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(15 23 42 / 14%);
+}
+.workflow-tag-filter__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  color: #4b5563;
+  font-size: 12px;
+}
+.workflow-tag-filter__header button,
+.workflow-tag-filter__feedback button {
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+}
+.workflow-tag-filter__header button:disabled {
+  color: #9ca3af;
+  cursor: not-allowed;
+}
+.workflow-tag-filter__options {
+  display: grid;
+  gap: 4px;
+}
+.workflow-tag-filter__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: #374151;
+  cursor: pointer;
+  line-height: 1.45;
+}
+.workflow-tag-filter__option:hover {
+  background: #f3f6ff;
+}
+.workflow-tag-filter__option input {
+  flex: 0 0 auto;
+  margin: 3px 0 0;
+  accent-color: var(--blue);
+}
+.workflow-tag-filter__feedback {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workflow-tag-filter__feedback.is-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #b91c1c;
+}
 .selector-divider {
   flex-shrink: 0;
   color: #d1d5db;
@@ -997,7 +1202,7 @@ onBeforeUnmount(() => {
 }
 .workflows-table {
   width: 100%;
-  min-width: 800px;
+  min-width: 980px;
   margin-top: 0.5rem;
   border-collapse: collapse;
 }
@@ -1031,6 +1236,28 @@ onBeforeUnmount(() => {
 }
 .workflows-table .wf-scope-level {
   white-space: nowrap;
+}
+.workflows-table .wf-tags {
+  min-width: 140px;
+  max-width: 280px;
+}
+.wf-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wf-tag {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid #dbe4ff;
+  border-radius: 999px;
+  background: #f5f7ff;
+  color: #4557a6;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 .workflow-status-badge,
 .wf-count-pill {
@@ -1270,9 +1497,14 @@ onBeforeUnmount(() => {
   .selector-divider {
     display: none;
   }
-  .product-select {
+  .product-select,
+  .workflow-tag-filter {
     flex-basis: 100%;
     width: 100%;
+  }
+  .workflow-tag-filter__panel {
+    right: auto;
+    left: 0;
   }
   .workflows-card {
     padding-right: 0.75rem;
