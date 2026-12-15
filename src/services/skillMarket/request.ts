@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from 'axios';
 import { maybeHandleSkillBaseMockRequest } from './skillBaseServiceMock';
 
 const fuyao = import.meta.env.VITE_FUYAO_API_BASE || '/fuyaoDomain';
+const corealmops = import.meta.env.VITE_APP_CORE_MLOPS_URL;
 
 function isSuccessStatus(status: number): boolean {
   return status >= 200 && status < 300;
@@ -83,7 +84,7 @@ function stripPrefix(url: unknown, prefix: string): string {
   return path;
 }
 
-function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): Promise<T> {
+function tryMockThenAxios<T>(channel: string, requestConfig: AxiosRequestConfig): any {
   const mock = maybeHandleSkillBaseMockRequest<T>(channel, requestConfig);
   if (mock) {
     return mock;
@@ -158,6 +159,14 @@ const httpRequest = {
       url: stripPrefix(config.url, ''),
     };
     return tryMockThenAxios<T>('fuyao', requestConfig);
+  },
+  corealmops: <T = null>(config: AxiosRequestConfig): Promise<T> => {
+    const requestConfig = {
+      ...config,
+      baseURL: buildOtherBaseUrl(corealmops),
+      url: stripPrefix(config.url, ''),
+    };
+    return tryMockThenAxios<T>('corealmops', requestConfig);
   },
   direct: <T = null>(config: AxiosRequestConfig): Promise<T> => {
     const requestConfig = {

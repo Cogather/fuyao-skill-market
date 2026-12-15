@@ -169,8 +169,8 @@ function withDepartmentLinkResponseLog<T>(
 export const skillBaseService = {
   // 获取用户部门信息
   getUserDepartment: (params: any): any => {
-    return httpRequest.fuyao<any>({
-      url: '/dataengineering/config-center/hw-userinfo',
+    return httpRequest.corealmops<any>({
+      url: '/config-service/config-center/hw-userinfo',
       method: 'get',
       params,
     });

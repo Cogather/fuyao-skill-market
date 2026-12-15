@@ -144,7 +144,7 @@ export const harnessWorkflowService = {
   queryProducts: (params: { deptCode: string }): Promise<any> =>
     httpRequest.harnessApi({ url: '/smapi-product-by-dept', method: 'GET', params }),
   queryUsers: (params: { info: string }): Promise<any> =>
-    httpRequest.fuyao({ url: '/dataengineering/config-center/hw-userinfo', method: 'GET', params }),
+    httpRequest.fuyao({ url: '/config-service/config-center/hw-userinfo', method: 'GET', params }),
   querySceneTags: (): Promise<any> =>
     httpRequest.harnessApi({ url: '/scene-tag/tags', method: 'GET' }),
   saveSceneTags: (
