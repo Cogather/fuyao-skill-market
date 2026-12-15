@@ -47,6 +47,7 @@ const STATUS_OPTIONS = ['全部', '设计中', '待发布', '已发布'] as cons
 type StatusFilter = (typeof STATUS_OPTIONS)[number];
 type WorkflowStatus = Exclude<StatusFilter, '全部'>;
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const DEPT_MAX_LEVEL = Number.POSITIVE_INFINITY;
 type WorkflowPageView = 'list' | 'publish';
 type WorkflowDisplayRow = {
   id: string;
@@ -559,7 +560,7 @@ onBeforeUnmount(() => {
           :active="props.active"
           :model-value="selectedDeptId"
           :departments="departments"
-          :max-level="isHttp ? 4 : 6"
+          :max-level="DEPT_MAX_LEVEL"
           @update:model-value="selectDept"
         />
         <template v-if="productOptions.length">
@@ -574,42 +575,6 @@ onBeforeUnmount(() => {
             ]"
           />
         </template>
-        <details class="workflow-tag-filter" @toggle="onTagFilterToggle">
-          <summary aria-label="按标签筛选工作流">
-            <span class="workflow-tag-filter__summary-text">
-              {{ tagFilter.length ? `已选 ${tagFilter.length} 个标签` : '全部标签' }}
-            </span>
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="1.5" />
-            </svg>
-          </summary>
-          <div class="workflow-tag-filter__panel">
-            <div class="workflow-tag-filter__header">
-              <span>选择标签（可多选）</span>
-              <button type="button" :disabled="!tagFilter.length" @click="clearTagFilter">
-                清空
-              </button>
-            </div>
-            <p v-if="tagOptionsLoading" class="workflow-tag-filter__feedback" role="status">
-              标签加载中…
-            </p>
-            <div
-              v-else-if="tagOptionsError"
-              class="workflow-tag-filter__feedback is-error"
-              role="alert"
-            >
-              <span>{{ tagOptionsError }}</span>
-              <button type="button" @click="loadTagOptions(true)">重试</button>
-            </div>
-            <div v-else class="workflow-tag-filter__options">
-              <label v-for="tag in tagOptions" :key="tag" class="workflow-tag-filter__option">
-                <input v-model="tagFilter" type="checkbox" :value="tag" />
-                <span>{{ tag }}</span>
-              </label>
-              <p v-if="!tagOptions.length" class="workflow-tag-filter__feedback">暂无可选标签</p>
-            </div>
-          </div>
-        </details>
       </section>
 
       <p v-if="pageLoading" class="inventory-feedback" role="status">
@@ -702,8 +667,65 @@ onBeforeUnmount(() => {
                     <th scope="col">层级</th>
                     <th scope="col">部门 / 产品</th>
                     <th scope="col">状态</th>
+                    <th scope="col">是否变更</th>
                     <th scope="col">所属业务场景</th>
-                    <th scope="col">标签</th>
+                    <th scope="col">
+                      <div class="wf-tag-th">
+                        <span>标签</span>
+                        <details class="workflow-tag-filter" @toggle="onTagFilterToggle">
+                          <summary aria-label="按标签筛选工作流">
+                            <span class="workflow-tag-filter__summary-text">
+                              {{
+                                tagFilter.length ? `已选 ${tagFilter.length} 个标签` : '全部标签'
+                              }}
+                            </span>
+                            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="1.5" />
+                            </svg>
+                          </summary>
+                          <div class="workflow-tag-filter__panel">
+                            <div class="workflow-tag-filter__header">
+                              <span>选择标签（可多选）</span>
+                              <button
+                                type="button"
+                                :disabled="!tagFilter.length"
+                                @click="clearTagFilter"
+                              >
+                                清空
+                              </button>
+                            </div>
+                            <p
+                              v-if="tagOptionsLoading"
+                              class="workflow-tag-filter__feedback"
+                              role="status"
+                            >
+                              标签加载中…
+                            </p>
+                            <div
+                              v-else-if="tagOptionsError"
+                              class="workflow-tag-filter__feedback is-error"
+                              role="alert"
+                            >
+                              <span>{{ tagOptionsError }}</span>
+                              <button type="button" @click="loadTagOptions(true)">重试</button>
+                            </div>
+                            <div v-else class="workflow-tag-filter__options">
+                              <label
+                                v-for="tag in tagOptions"
+                                :key="tag"
+                                class="workflow-tag-filter__option"
+                              >
+                                <input v-model="tagFilter" type="checkbox" :value="tag" />
+                                <span>{{ tag }}</span>
+                              </label>
+                              <p v-if="!tagOptions.length" class="workflow-tag-filter__feedback">
+                                暂无可选标签
+                              </p>
+                            </div>
+                          </div>
+                        </details>
+                      </div>
+                    </th>
                     <th scope="col">Command 入口</th>
                     <th scope="col">操作</th>
                   </tr>
@@ -723,6 +745,20 @@ onBeforeUnmount(() => {
                         }"
                       >
                         {{ row.status }}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        class="wf-changed-badge"
+                        :class="{ 'is-changed': row.changed === true }"
+                      >
+                        {{
+                          row.changed === null || row.changed === undefined
+                            ? '-'
+                            : row.changed
+                              ? '是'
+                              : '否'
+                        }}
                       </span>
                     </td>
                     <td :title="row.scenarioDescription">{{ row.scenarioPath }}</td>
@@ -1030,8 +1066,20 @@ onBeforeUnmount(() => {
 }
 .workflow-tag-filter {
   position: relative;
-  flex: 0 0 180px;
-  width: 180px;
+  flex: 0 0 auto;
+  width: auto;
+}
+.wf-tag-th {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wf-tag-th .workflow-tag-filter summary {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-weight: 400;
+  letter-spacing: normal;
 }
 .workflow-tag-filter summary {
   display: flex;
@@ -1073,7 +1121,7 @@ onBeforeUnmount(() => {
 }
 .workflow-tag-filter__panel {
   position: absolute;
-  z-index: 30;
+  z-index: 60;
   top: calc(100% + 6px);
   right: 0;
   width: min(340px, calc(100vw - 32px));
@@ -1202,7 +1250,7 @@ onBeforeUnmount(() => {
 }
 .workflows-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 1080px;
   margin-top: 0.5rem;
   border-collapse: collapse;
 }
@@ -1210,6 +1258,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--line);
 }
 .workflows-table th {
+  position: relative;
   padding: 0.75rem 0.85rem;
   color: #9ca3af;
   font-size: 12px;
@@ -1260,6 +1309,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .workflow-status-badge,
+.wf-changed-badge,
 .wf-count-pill {
   display: inline-block;
   padding: 0.15rem 0.6rem;
@@ -1279,6 +1329,14 @@ onBeforeUnmount(() => {
 .workflow-status-badge.pending {
   background: #dbeafe;
   color: #1e40af;
+}
+.wf-changed-badge {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+.wf-changed-badge.is-changed {
+  background: #fff1f2;
+  color: #be123c;
 }
 .wf-count-pill {
   background: #f3f4f6;
@@ -1497,14 +1555,9 @@ onBeforeUnmount(() => {
   .selector-divider {
     display: none;
   }
-  .product-select,
-  .workflow-tag-filter {
+  .product-select {
     flex-basis: 100%;
     width: 100%;
-  }
-  .workflow-tag-filter__panel {
-    right: auto;
-    left: 0;
   }
   .workflows-card {
     padding-right: 0.75rem;

@@ -151,7 +151,7 @@ export function normalizeSkillImportResponse(response: unknown): SkillPlanningIm
 
 /**
  * 接收 blob 响应并本地保存 (createObjectURL -> `<a>.click() -> revokeObjectURL)
- * 
+ *
  * 兼容历史：若响应是带 data.url 的信封（旧导出），则回退到 window.open;
  * 否则按 blob 响应 (AxiosResponse) 本地保存。
  */
