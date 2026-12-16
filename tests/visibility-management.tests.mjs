@@ -70,16 +70,20 @@ try {
   const { harnessDeptTreeService } = await server.ssrLoadModule(
     '/src/services/skillMarket/harnessDeptTreeService.ts',
   );
-  harnessDeptTreeService.get = async () => [
-    {
-      id: 'D1',
-      deptCode: 'D1',
-      name: '研发部',
-      path: '研发部',
-      levelNo: 1,
-      children: [],
-    },
-  ];
+  let departmentTreeRequests = 0;
+  harnessDeptTreeService.get = async () => {
+    departmentTreeRequests += 1;
+    return [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '研发部',
+        path: '研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
+  };
 
   async function mount(component, props = {}) {
     const pinia = createPinia();
@@ -267,10 +271,17 @@ try {
         ],
       },
     ];
+    departmentTreeRequests = 0;
+    harnessDeptTreeService.get = async () => {
+      departmentTreeRequests += 1;
+      return tree;
+    };
     const { state } = await mount(VisibilityPage, {
       userId: 'visibility-admin',
-      departmentTree: tree,
+      departmentTree: [{ ...tree[0], name: '门户研发部', children: [] }],
     });
+    assert.equal(departmentTreeRequests, 1, 'mounting must query the backend department tree');
+    assert.equal(state.departmentTree.value[0].name, '研发部');
     assert.equal(queries, 1);
     assert.deepEqual(state.hidden.value.deptCodes, ['D1']);
     assert.equal(state.hiddenDepartments.value[0].name, '研发部');
@@ -282,6 +293,7 @@ try {
       payload: { deptCodes: ['D2'] },
     });
     assert.equal(queries, 2, 'a successful hide must refresh the GET list');
+    assert.equal(departmentTreeRequests, 2, 'a successful hide must refresh the department tree');
     await state.unhideDepartment('D1');
     assert.deepEqual(writes[1], {
       action: 'unhide',
@@ -289,6 +301,7 @@ try {
       payload: { deptCodes: ['D1'] },
     });
     assert.equal(queries, 3, 'a successful unhide must refresh the GET list');
+    assert.equal(departmentTreeRequests, 3, 'a successful unhide must refresh the department tree');
   });
 
   await test('product selection loads the existing department product API and submits product identities', async () => {
@@ -315,6 +328,11 @@ try {
         children: [],
       },
     ];
+    departmentTreeRequests = 0;
+    harnessDeptTreeService.get = async () => {
+      departmentTreeRequests += 1;
+      return tree;
+    };
     const { state } = await mount(VisibilityPage, {
       userId: 'visibility-admin',
       departmentTree: tree,
@@ -326,6 +344,35 @@ try {
     state.selectedProductCodes.value = ['P1'];
     await state.submitHide();
     assert.deepEqual(writes, [{ products: [{ productCode: 'P1', productName: '产品一' }] }]);
+    assert.equal(departmentTreeRequests, 2, 'product hides must also refresh the department tree');
+  });
+
+  await test('dept-tree failure falls back to the portal tree without affecting the hidden list', async () => {
+    visibilityService.getCachedHidden = () => undefined;
+    visibilityService.clearCache = () => {};
+    visibilityService.queryHidden = async () => ({ deptCodes: ['D1'], products: [] });
+    harnessDeptTreeService.get = async () => {
+      throw new Error('dept-tree unavailable');
+    };
+    const portalTree = [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '门户研发部',
+        path: '门户研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
+    const { state } = await mount(VisibilityPage, {
+      userId: 'visibility-admin',
+      departmentTree: portalTree,
+    });
+    assert.equal(state.departmentTree.value[0].name, '门户研发部');
+    assert.match(state.departmentTreeLoadError.value, /回退到门户注入部门树/);
+    assert.match(state.departmentTreeLoadError.value, /dept-tree unavailable/);
+    assert.deepEqual(state.hidden.value.deptCodes, ['D1']);
+    assert.equal(state.permissionDenied.value, false);
   });
 
   await test('a revoked permission replaces the page with the unified no-permission state', async () => {
@@ -344,6 +391,16 @@ try {
     visibilityService.getCachedHidden = () => undefined;
     visibilityService.clearCache = () => {};
     visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
+    harnessDeptTreeService.get = async () => [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '研发部',
+        path: '研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
     const allowed = await mount(HarnessPage);
     assert.equal(allowed.state.visibilityAdmin.value, true);
     allowed.state.openVisibilityManagement();
