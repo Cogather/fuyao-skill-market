@@ -195,7 +195,7 @@ try {
     });
   });
 
-  await test('Workflow table renders changed states and keeps the tag filter inside the tag header', async () => {
+  await test('Only the published filter renders row.changed values and the tag filter stays in its header', async () => {
     const rows = [
       { ...row('changed-yes', '已发布'), changed: true },
       { ...row('changed-no', '已发布'), changed: false },
@@ -209,18 +209,20 @@ try {
     app = undefined;
 
     const originalSetup = Page.setup;
+    let renderStatus = '已发布';
     try {
       Page.setup = (props, context) => {
         const state = originalSetup(props, context);
+        state.statusFilter.value = renderStatus;
         state.inventoryLoading.value = false;
         state.inventoryError.value = '';
         state.httpRows.value = rows;
         state.httpTotal.value = rows.length;
         return state;
       };
-      const html = await renderToString(
-        createSSRApp(Page, { workspace, active: true, userId: 'workflow-reader' }),
-      );
+      const renderPage = () =>
+        renderToString(createSSRApp(Page, { workspace, active: true, userId: 'workflow-reader' }));
+      const html = await renderPage();
       assert.match(html, /是否变更/);
       assert.match(html, /class="is-changed wf-changed-badge"[^>]*>\s*是\s*<\/span>/);
       assert.match(html, /class="wf-changed-badge"[^>]*>\s*否\s*<\/span>/);
@@ -237,6 +239,10 @@ try {
         /workflow-tag-filter/,
         'the top department/product selector must no longer contain the tag filter',
       );
+      for (const status of ['全部', '设计中', '待发布']) {
+        renderStatus = status;
+        assert.doesNotMatch(await renderPage(), /是否变更/);
+      }
     } finally {
       Page.setup = originalSetup;
     }

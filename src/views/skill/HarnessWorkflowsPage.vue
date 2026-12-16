@@ -524,7 +524,6 @@ watch(
   },
   { immediate: true },
 );
-
 function selectDept(id: string) {
   selectDepartment(id);
   productFilter.value = '';
@@ -667,7 +666,7 @@ onBeforeUnmount(() => {
                     <th scope="col">层级</th>
                     <th scope="col">部门 / 产品</th>
                     <th scope="col">状态</th>
-                    <th scope="col">是否变更</th>
+                    <th v-if="statusFilter === '已发布'" scope="col">是否变更</th>
                     <th scope="col">所属业务场景</th>
                     <th scope="col">
                       <div class="wf-tag-th">
@@ -747,7 +746,7 @@ onBeforeUnmount(() => {
                         {{ row.status }}
                       </span>
                     </td>
-                    <td>
+                    <td v-if="statusFilter === '已发布'">
                       <span
                         class="wf-changed-badge"
                         :class="{ 'is-changed': row.changed === true }"
