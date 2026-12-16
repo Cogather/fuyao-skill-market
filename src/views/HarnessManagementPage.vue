@@ -22,7 +22,9 @@ import {
 import {
   coerceDepartmentTreeFromUnknown,
   mapDepartmentTreeDtoToForest,
+  type MarketDeptForestNode,
 } from '../services/skillMarket/marketDeptTreeFromApi';
+import { harnessDeptTreeService } from '../services/skillMarket/harnessDeptTreeService';
 import {
   createEmptyHarnessDepartmentPermissions,
   normalizeHarnessDepartmentPermissions,
@@ -204,12 +206,36 @@ const userName = computed(() => {
   );
 });
 
-const departmentTree = computed(() => {
-  const injectedDepartments = skillMarketStore.departmentList;
-  // HTTP 模式只使用父页面注入的数据，不请求部门树接口，也不回退 Mock。
-  const source = transportIsHttp ? injectedDepartments : getMockMarketDepartmentsTree();
-  return mapDepartmentTreeDtoToForest(coerceDepartmentTreeFromUnknown(source));
+const httpDepartmentTree = ref<MarketDeptForestNode[]>([]);
+const injectedRootDepartmentCode = computed(() => {
+  const [root] = coerceDepartmentTreeFromUnknown(skillMarketStore.departmentList);
+  return String(root?.deptCode ?? '').trim();
 });
+const departmentTree = computed<MarketDeptForestNode[]>(() => {
+  if (transportIsHttp) return httpDepartmentTree.value;
+  return mapDepartmentTreeDtoToForest(
+    coerceDepartmentTreeFromUnknown(getMockMarketDepartmentsTree()),
+  );
+});
+let departmentTreeSequence = 0;
+watch(
+  [userId, injectedRootDepartmentCode],
+  async ([id, rootDeptCode]) => {
+    const sequence = ++departmentTreeSequence;
+    if (!transportIsHttp || !id) {
+      httpDepartmentTree.value = [];
+      return;
+    }
+    try {
+      const tree = await harnessDeptTreeService.get(id, rootDeptCode);
+      if (sequence === departmentTreeSequence) httpDepartmentTree.value = tree;
+    } catch (error) {
+      if (sequence === departmentTreeSequence) httpDepartmentTree.value = [];
+      console.error('Failed to load Harness department tree:', error);
+    }
+  },
+  { immediate: true },
+);
 const departmentTreeUnavailable = computed(
   () => transportIsHttp && permissionContextReady.value && departmentTree.value.length === 0,
 );
@@ -548,6 +574,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   visibilityProbeSequence += 1;
+  departmentTreeSequence += 1;
   window.removeEventListener('scroll', updateTopbarElevation);
 });
 

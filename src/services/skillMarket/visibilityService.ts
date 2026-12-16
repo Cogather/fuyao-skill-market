@@ -186,60 +186,47 @@ async function mutate(
 
   try {
     if (transportIsHttp) {
-      const current = getCachedHidden(normalizedUserId) ?? (await queryHidden(normalizedUserId));
-      let nextDeptCodes: string[];
-      let nextProducts: VisibilityProduct[];
-      if (action === 'hide') {
-        nextDeptCodes = [...new Set([...current.deptCodes, ...body.deptCodes])];
-        const productMap = new Map(
-          current.products.map((product) => [product.productCode, product]),
+      const requests = [
+        { targetType: 'dept' as const, targetCodes: body.deptCodes },
+        {
+          targetType: 'product' as const,
+          targetCodes: body.products.map((product) => product.productCode),
+        },
+      ];
+      for (const request of requests) {
+        if (!request.targetCodes.length) continue;
+        assertVisibilitySuccess(
+          await httpRequest.harnessApi({
+            url: '/visibility/hidden',
+            method: 'PUT',
+            params: { userId: normalizedUserId },
+            data: { ...request, action },
+          }),
+          action === 'hide' ? '隐藏失败' : '取消隐藏失败',
+          true,
         );
-        body.products.forEach((product) => productMap.set(product.productCode, product));
-        nextProducts = [...productMap.values()];
+      }
+    } else {
+      const current = mockHidden(normalizedUserId);
+      if (action === 'hide') {
+        current.deptCodes = [...new Set([...current.deptCodes, ...body.deptCodes])];
+        const products = new Map(current.products.map((product) => [product.productCode, product]));
+        body.products.forEach((product) => products.set(product.productCode, product));
+        current.products = [...products.values()];
       } else {
         const removedDepartments = new Set(body.deptCodes);
         const removedProducts = new Set(body.products.map((product) => product.productCode));
-        nextDeptCodes = current.deptCodes.filter((code) => !removedDepartments.has(code));
-        nextProducts = current.products.filter(
+        current.deptCodes = current.deptCodes.filter((code) => !removedDepartments.has(code));
+        current.products = current.products.filter(
           (product) => !removedProducts.has(product.productCode),
         );
       }
-      assertVisibilitySuccess(
-        await httpRequest.harnessApi({
-          url: '/visibility/hidden',
-          method: 'PUT',
-          data: {
-            userId: normalizedUserId,
-            deptCodes: nextDeptCodes,
-            products: nextProducts,
-          },
-        }),
-        action === 'hide' ? '隐藏失败' : '取消隐藏失败',
-        true,
-      );
-      hiddenCache.set(normalizedUserId, {
-        deptCodes: [...nextDeptCodes],
-        products: nextProducts.map((product) => ({ ...product })),
-      });
-      return;
     }
-
-    const current = mockHidden(normalizedUserId);
-    if (action === 'hide') {
-      current.deptCodes = [...new Set([...current.deptCodes, ...body.deptCodes])];
-      const products = new Map(current.products.map((product) => [product.productCode, product]));
-      body.products.forEach((product) => products.set(product.productCode, product));
-      current.products = [...products.values()];
-    } else {
-      const removedDepartments = new Set(body.deptCodes);
-      const removedProducts = new Set(body.products.map((product) => product.productCode));
-      current.deptCodes = current.deptCodes.filter((code) => !removedDepartments.has(code));
-      current.products = current.products.filter(
-        (product) => !removedProducts.has(product.productCode),
-      );
-    }
+    // 操作后不再复用缓存，管理页通过下一次 GET 获取服务端最新黑名单。
+    hiddenCache.delete(normalizedUserId);
   } catch (error) {
-    if (isVisibilityNotAdminError(error)) hiddenCache.delete(normalizedUserId);
+    // 多类型请求可能部分成功，失败时也不能继续展示旧缓存。
+    hiddenCache.delete(normalizedUserId);
     throw error;
   }
 }

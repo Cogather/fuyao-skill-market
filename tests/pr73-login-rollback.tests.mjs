@@ -275,6 +275,19 @@ test('shell, Harness, and detail consumers use the injected parent identity', as
   );
   visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
   visibilityService.clearCache = () => {};
+  const { harnessDeptTreeService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/harnessDeptTreeService.ts',
+  );
+  harnessDeptTreeService.get = async () => [
+    {
+      id: 'dept-1',
+      deptCode: 'dept-1',
+      name: '研发部',
+      path: '研发部',
+      levelNo: 1,
+      children: [],
+    },
+  ];
   const savedWindow = globalThis.window;
   const savedDocument = globalThis.document;
   let UserMarketShell;
@@ -335,6 +348,7 @@ test('shell, Harness, and detail consumers use the injected parent identity', as
   assert.deepEqual(shell.departmentList.value, departmentList);
 
   const harness = await loadBindings(HarnessManagementPage);
+  await nextTick();
   assert.equal(harness.userId.value, 'injected-user');
   assert.equal(harness.userName.value, 'Injected User');
   assert.equal(harness.departmentTree.value[0]?.name, '研发部');

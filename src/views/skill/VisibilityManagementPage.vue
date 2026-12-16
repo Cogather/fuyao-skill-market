@@ -12,6 +12,7 @@ import {
   type MarketDeptForestNode,
 } from '../../services/skillMarket/marketDeptTreeFromApi';
 import { getMockMarketDepartmentsTree } from '../../services/skillMarket/mock/marketDepartmentsTreeDefault';
+import { harnessDeptTreeService } from '../../services/skillMarket/harnessDeptTreeService';
 import { getProductPlanning } from '../../services/skillMarket/skillPlanningService';
 import {
   isVisibilityNotAdminError,
@@ -41,7 +42,12 @@ const currentUserId = computed(
     String(profileStore.userInfo.w3Id ?? '').trim() ||
     (transportIsHttp ? '' : 'w30000001'),
 );
-const departmentTree = computed(() => {
+const backendDepartmentTree = ref<MarketDeptForestNode[]>([]);
+const backendDepartmentTreeReady = ref(false);
+const departmentTreeLoadError = ref('');
+let departmentTreeSequence = 0;
+const departmentTree = computed<MarketDeptForestNode[]>(() => {
+  if (transportIsHttp && backendDepartmentTreeReady.value) return backendDepartmentTree.value;
   if (props.departmentTree?.length) return props.departmentTree;
   const source = transportIsHttp ? marketStore.departmentList : getMockMarketDepartmentsTree();
   return mapDepartmentTreeDtoToForest(coerceDepartmentTreeFromUnknown(source));
@@ -182,6 +188,29 @@ async function refreshHidden(): Promise<void> {
   }
 }
 
+async function loadDepartmentTree(): Promise<void> {
+  const userId = currentUserId.value;
+  const sequence = ++departmentTreeSequence;
+  backendDepartmentTreeReady.value = false;
+  backendDepartmentTree.value = [];
+  departmentTreeLoadError.value = '';
+  if (!transportIsHttp) return;
+  if (!userId) {
+    departmentTreeLoadError.value = '未获取到当前登录人工号，已回退到门户注入部门树';
+    return;
+  }
+  try {
+    const tree = await harnessDeptTreeService.get(userId);
+    if (sequence !== departmentTreeSequence || userId !== currentUserId.value) return;
+    backendDepartmentTree.value = tree;
+    backendDepartmentTreeReady.value = true;
+  } catch (error) {
+    if (sequence !== departmentTreeSequence || userId !== currentUserId.value) return;
+    const reason = visibilityErrorMessage(error, '部门树接口加载失败');
+    departmentTreeLoadError.value = `部门树接口加载失败，已回退到门户注入部门树（${reason}）`;
+  }
+}
+
 async function loadProducts(): Promise<void> {
   const userId = currentUserId.value;
   const deptCode = selectedProductDeptCode.value;
@@ -236,7 +265,7 @@ async function submitHide(): Promise<void> {
     await visibilityService.hide(currentUserId.value, payload);
     if (submittedType === 'departments') selectedDeptCodes.value = [];
     else selectedProductCodes.value = [];
-    await refreshHidden();
+    await Promise.all([refreshHidden(), loadDepartmentTree()]);
     if (!permissionDenied.value && !pageError.value) showToast('隐藏成功');
   } catch (error) {
     handleVisibilityError(error, '隐藏失败');
@@ -251,7 +280,7 @@ async function runUnhide(key: string, payload: VisibilityMutationPayload): Promi
   pageError.value = '';
   try {
     await visibilityService.unhide(currentUserId.value, payload);
-    await refreshHidden();
+    await Promise.all([refreshHidden(), loadDepartmentTree()]);
     if (!permissionDenied.value && !pageError.value) showToast('已取消隐藏');
   } catch (error) {
     handleVisibilityError(error, '取消隐藏失败');
@@ -282,6 +311,7 @@ watch(
     selectedProductCodes.value = [];
     hidden.value = visibilityService.getCachedHidden(userId) ?? emptyHidden();
     void refreshHidden();
+    void loadDepartmentTree();
   },
   { immediate: true },
 );
@@ -305,6 +335,7 @@ watch(
 onBeforeUnmount(() => {
   hiddenRequestSequence += 1;
   productRequestSequence += 1;
+  departmentTreeSequence += 1;
   if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
@@ -340,6 +371,10 @@ onBeforeUnmount(() => {
       <div v-if="pageError" class="visibility-alert" role="alert">
         <span>{{ pageError }}</span>
         <button type="button" @click="refreshHidden">重试</button>
+      </div>
+      <div v-if="departmentTreeLoadError" class="visibility-alert is-warning" role="status">
+        <span>{{ departmentTreeLoadError }}</span>
+        <button type="button" @click="loadDepartmentTree">重试</button>
       </div>
 
       <div class="visibility-layout">
@@ -926,6 +961,12 @@ onBeforeUnmount(() => {
   background: #fff7f7;
   color: #b91c1c;
   font-size: 13px;
+}
+
+.visibility-alert.is-warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
 }
 
 .visibility-products-error {

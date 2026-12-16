@@ -67,6 +67,23 @@ try {
   const { skillBaseService } = await server.ssrLoadModule(
     '/src/services/skillMarket/skillBaseService.ts',
   );
+  const { harnessDeptTreeService } = await server.ssrLoadModule(
+    '/src/services/skillMarket/harnessDeptTreeService.ts',
+  );
+  let departmentTreeRequests = 0;
+  harnessDeptTreeService.get = async () => {
+    departmentTreeRequests += 1;
+    return [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '研发部',
+        path: '研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
+  };
 
   async function mount(component, props = {}) {
     const pinia = createPinia();
@@ -133,74 +150,72 @@ try {
     assert.equal(visibilityService.getCachedHidden('w0002'), undefined);
   });
 
-  await test('hide and unhide merge the current blacklist before full replacement without losing other items', async () => {
+  await test('hide and unhide use incremental type-specific PUT contracts and invalidate the cache', async () => {
     const calls = [];
     visibilityService.clearCache();
+    request.harnessApi = async () => ({
+      meta: { success: true },
+      data: {
+        deptCodes: ['D0'],
+        products: [{ productCode: 'P0', productName: '原有产品' }],
+      },
+    });
+    await visibilityService.queryHidden('w0001');
+    assert.ok(visibilityService.getCachedHidden('w0001'));
+
     request.harnessApi = async (config) => {
       calls.push(config);
-      if (config.method === 'GET') {
-        return {
-          meta: { success: true },
-          data: {
-            deptCodes: ['D0'],
-            products: [{ productCode: 'P0', productName: '原有产品' }],
-          },
-        };
-      }
       return { meta: { success: true }, data: null };
     };
     await visibilityService.hide('w0001', {
       deptCodes: ['D1', 'D1', ''],
       products: [{ productCode: 'P1', productName: '产品一' }],
     });
-    assert.equal(calls[0].url, '/visibility/hidden');
-    assert.equal(calls[0].method, 'GET', 'an uncached mutation must read the current blacklist');
-    assert.equal(calls[1].url, '/visibility/hidden');
-    assert.equal(calls[1].method, 'PUT');
-    assert.deepEqual(calls[1].data, {
-      userId: 'w0001',
-      deptCodes: ['D0', 'D1'],
-      products: [
-        { productCode: 'P0', productName: '原有产品' },
-        { productCode: 'P1', productName: '产品一' },
-      ],
-    });
-    assert.deepEqual(visibilityService.getCachedHidden('w0001'), {
-      deptCodes: ['D0', 'D1'],
-      products: [
-        { productCode: 'P0', productName: '原有产品' },
-        { productCode: 'P1', productName: '产品一' },
-      ],
-    });
-
-    await visibilityService.unhide('w0001', { products: [{ productCode: 'P1' }] });
-    assert.equal(calls[2].url, '/visibility/hidden');
-    assert.equal(calls[2].method, 'PUT');
-    assert.deepEqual(calls[2].data, {
-      userId: 'w0001',
-      deptCodes: ['D0', 'D1'],
-      products: [{ productCode: 'P0', productName: '原有产品' }],
-    });
-    await visibilityService.unhide('w0001', { deptCodes: ['D1'] });
-    assert.deepEqual(calls[3].data, {
-      userId: 'w0001',
-      deptCodes: ['D0'],
-      products: [{ productCode: 'P0', productName: '原有产品' }],
-    });
+    assert.equal(calls.length, 2, 'departments and products must be sent in separate requests');
+    for (const [index, targetType, targetCodes] of [
+      [0, 'dept', ['D1']],
+      [1, 'product', ['P1']],
+    ]) {
+      assert.equal(calls[index].url, '/visibility/hidden');
+      assert.equal(calls[index].method, 'PUT');
+      assert.deepEqual(calls[index].params, { userId: 'w0001' });
+      assert.deepEqual(calls[index].data, { targetType, targetCodes, action: 'hide' });
+      assert.equal(Object.hasOwn(calls[index].data, 'userId'), false);
+    }
+    assert.equal(visibilityService.getCachedHidden('w0001'), undefined);
     assert.equal(
-      calls.some((config) => ['/visibility/hide', '/visibility/unhide'].includes(config.url)),
+      calls.some((config) => config.method === 'GET'),
       false,
-      'legacy mutation routes must never be called',
+      'incremental mutations must not read and replace the full blacklist',
     );
+
+    await visibilityService.queryHidden('w0001');
+    calls.length = 0;
+    await visibilityService.unhide('w0001', {
+      deptCodes: ['D0'],
+      products: [{ productCode: 'P0' }],
+    });
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0].data, {
+      targetType: 'dept',
+      targetCodes: ['D0'],
+      action: 'unhide',
+    });
+    assert.deepEqual(calls[1].data, {
+      targetType: 'product',
+      targetCodes: ['P0'],
+      action: 'unhide',
+    });
+    assert.equal(visibilityService.getCachedHidden('w0001'), undefined);
 
     request.harnessApi = async (config) => {
       calls.push(config);
       return null;
     };
     await visibilityService.hide('w0001', { deptCodes: ['D2'] });
-    assert.equal(calls.length, 5, 'a 204-style empty success response must be accepted');
+    assert.equal(calls.length, 3, 'a 204-style empty success response must be accepted');
     await assert.rejects(() => visibilityService.hide('w0001', {}), /请选择/);
-    assert.equal(calls.length, 5, 'empty mutations must not reach the server');
+    assert.equal(calls.length, 3, 'empty mutations must not reach the server');
   });
 
   await test('403 VISIBILITY_NOT_ADMIN is recognized and clears the cached hidden response', async () => {
@@ -256,10 +271,17 @@ try {
         ],
       },
     ];
+    departmentTreeRequests = 0;
+    harnessDeptTreeService.get = async () => {
+      departmentTreeRequests += 1;
+      return tree;
+    };
     const { state } = await mount(VisibilityPage, {
       userId: 'visibility-admin',
-      departmentTree: tree,
+      departmentTree: [{ ...tree[0], name: '门户研发部', children: [] }],
     });
+    assert.equal(departmentTreeRequests, 1, 'mounting must query the backend department tree');
+    assert.equal(state.departmentTree.value[0].name, '研发部');
     assert.equal(queries, 1);
     assert.deepEqual(state.hidden.value.deptCodes, ['D1']);
     assert.equal(state.hiddenDepartments.value[0].name, '研发部');
@@ -271,6 +293,7 @@ try {
       payload: { deptCodes: ['D2'] },
     });
     assert.equal(queries, 2, 'a successful hide must refresh the GET list');
+    assert.equal(departmentTreeRequests, 2, 'a successful hide must refresh the department tree');
     await state.unhideDepartment('D1');
     assert.deepEqual(writes[1], {
       action: 'unhide',
@@ -278,6 +301,7 @@ try {
       payload: { deptCodes: ['D1'] },
     });
     assert.equal(queries, 3, 'a successful unhide must refresh the GET list');
+    assert.equal(departmentTreeRequests, 3, 'a successful unhide must refresh the department tree');
   });
 
   await test('product selection loads the existing department product API and submits product identities', async () => {
@@ -304,6 +328,11 @@ try {
         children: [],
       },
     ];
+    departmentTreeRequests = 0;
+    harnessDeptTreeService.get = async () => {
+      departmentTreeRequests += 1;
+      return tree;
+    };
     const { state } = await mount(VisibilityPage, {
       userId: 'visibility-admin',
       departmentTree: tree,
@@ -315,6 +344,35 @@ try {
     state.selectedProductCodes.value = ['P1'];
     await state.submitHide();
     assert.deepEqual(writes, [{ products: [{ productCode: 'P1', productName: '产品一' }] }]);
+    assert.equal(departmentTreeRequests, 2, 'product hides must also refresh the department tree');
+  });
+
+  await test('dept-tree failure falls back to the portal tree without affecting the hidden list', async () => {
+    visibilityService.getCachedHidden = () => undefined;
+    visibilityService.clearCache = () => {};
+    visibilityService.queryHidden = async () => ({ deptCodes: ['D1'], products: [] });
+    harnessDeptTreeService.get = async () => {
+      throw new Error('dept-tree unavailable');
+    };
+    const portalTree = [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '门户研发部',
+        path: '门户研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
+    const { state } = await mount(VisibilityPage, {
+      userId: 'visibility-admin',
+      departmentTree: portalTree,
+    });
+    assert.equal(state.departmentTree.value[0].name, '门户研发部');
+    assert.match(state.departmentTreeLoadError.value, /回退到门户注入部门树/);
+    assert.match(state.departmentTreeLoadError.value, /dept-tree unavailable/);
+    assert.deepEqual(state.hidden.value.deptCodes, ['D1']);
+    assert.equal(state.permissionDenied.value, false);
   });
 
   await test('a revoked permission replaces the page with the unified no-permission state', async () => {
@@ -333,6 +391,16 @@ try {
     visibilityService.getCachedHidden = () => undefined;
     visibilityService.clearCache = () => {};
     visibilityService.queryHidden = async () => ({ deptCodes: [], products: [] });
+    harnessDeptTreeService.get = async () => [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '研发部',
+        path: '研发部',
+        levelNo: 1,
+        children: [],
+      },
+    ];
     const allowed = await mount(HarnessPage);
     assert.equal(allowed.state.visibilityAdmin.value, true);
     allowed.state.openVisibilityManagement();
