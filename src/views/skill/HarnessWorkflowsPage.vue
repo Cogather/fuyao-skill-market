@@ -95,8 +95,6 @@ const inventoryLoading = ref(false);
 const inventoryError = ref('');
 const selectedWorkflow = ref<WorkflowDisplayRow | null>(null);
 const selectedCommandWorkflow = ref<WorkflowDisplayRow | null>(null);
-const publishedChanges = ref<Record<string, boolean | null>>({});
-let publishedChangeSequence = 0;
 const workflowRelease = ref<{
   context: ExtensionReleaseContext;
   mode: 'publish' | 'history';
@@ -303,38 +301,6 @@ const visibleRows = computed<WorkflowDisplayRow[]>(() => {
 function shouldShowPublish(row: (typeof visibleRows.value)[number]): boolean {
   if (row.status === '待发布') return row.canPublish === true;
   return row.status === '已发布' && row.canPublish === true && row.changed === true;
-}
-
-function workflowChangeLabel(value: boolean | null | undefined): string {
-  if (value === true) return '是';
-  if (value === false) return '否';
-  return '-';
-}
-
-async function loadPublishedChanges(): Promise<void> {
-  const sequence = ++publishedChangeSequence;
-  publishedChanges.value = {};
-  if (statusFilter.value !== '已发布' || pageLoading.value) return;
-  const rows = [...visibleRows.value];
-  if (!rows.length) return;
-  const entries = await Promise.all(
-    rows.map(async (row) => {
-      try {
-        const context = await assetApi.queryExtensionReleaseContext(
-          workflowScope(row),
-          workflowAsset(row),
-          'publish',
-        );
-        return [row.id, context.scene.publishChecks?.beta?.canPublish ?? null] as const;
-      } catch {
-        return [row.id, null] as const;
-      }
-    }),
-  );
-  if (sequence !== publishedChangeSequence || statusFilter.value !== '已发布') return;
-  const currentIds = new Set(visibleRows.value.map((row) => row.id));
-  if (currentIds.size !== rows.length || rows.some((row) => !currentIds.has(row.id))) return;
-  publishedChanges.value = Object.fromEntries(entries);
 }
 
 function openWorkflowCommands(row: WorkflowDisplayRow): void {
@@ -558,14 +524,6 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  [visibleRows, statusFilter, pageLoading],
-  () => {
-    void loadPublishedChanges();
-  },
-  { immediate: true },
-);
-
 function selectDept(id: string) {
   selectDepartment(id);
   productFilter.value = '';
@@ -577,7 +535,6 @@ function selectDept(id: string) {
 onBeforeUnmount(() => {
   inventoryLoadSequence += 1;
   workflowReleaseSequence += 1;
-  publishedChangeSequence += 1;
 });
 </script>
 
@@ -792,9 +749,15 @@ onBeforeUnmount(() => {
                     <td v-if="statusFilter === '已发布'">
                       <span
                         class="wf-changed-badge"
-                        :class="{ 'is-changed': publishedChanges[row.id] === true }"
+                        :class="{ 'is-changed': row.changed === true }"
                       >
-                        {{ workflowChangeLabel(publishedChanges[row.id]) }}
+                        {{
+                          row.changed === null || row.changed === undefined
+                            ? '-'
+                            : row.changed
+                              ? '是'
+                              : '否'
+                        }}
                       </span>
                     </td>
                     <td :title="row.scenarioDescription">{{ row.scenarioPath }}</td>

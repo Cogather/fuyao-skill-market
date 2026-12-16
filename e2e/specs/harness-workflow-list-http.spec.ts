@@ -269,23 +269,28 @@ test.describe('Harness 工作流服务端列表', () => {
     );
   });
 
-  test('是否变更仅在已发布列表显示，并与 beta 发布检查一致', async ({ page }) => {
+  test('是否变更仅在已发布列表显示，并直接采用列表 changed 字段', async ({ page }) => {
     await prepare(page);
     const changedYes = {
       ...workflow('未命名工作流', '已发布'),
       sceneExtensionCode: 'changed-yes-extension',
-      changed: false,
+      changed: true,
     };
     const changedNo = {
       ...workflow('cli工具开发工作流', '已发布'),
       sceneExtensionCode: 'changed-no-extension',
-      changed: true,
+      changed: false,
+    };
+    const changedUnknown = {
+      ...workflow('未知变更工作流', '已发布'),
+      sceneExtensionCode: 'changed-unknown-extension',
+      changed: null,
     };
     await page.route('**/api/harness/workflow/list**', async (route) => {
       const status = new URL(route.request().url()).searchParams.get('status');
       const list =
         status === '已发布'
-          ? [changedYes, changedNo]
+          ? [changedYes, changedNo, changedUnknown]
           : status === '待发布'
             ? [workflow('待发布流程', '待发布')]
             : [workflow('设计中流程', '开发中')];
@@ -293,33 +298,6 @@ test.describe('Harness 工作流服务端列表', () => {
         json: success({ total: list.length, pageNo: 1, pageSize: 10, list }),
       });
     });
-    await page.route('**/api/harness/extensions/detail**', async (route) => {
-      const extensionName = new URL(route.request().url()).searchParams.get('extensionName');
-      const canPublish = extensionName === changedYes.sceneExtensionCode;
-      await route.fulfill({
-        json: success({
-          firstScene: '研发提效',
-          secondScene: '接口生成',
-          readyStatus: '就绪',
-          publishedExtension: {
-            extensionName,
-            version: '1.3.0',
-            description: '已发布说明',
-            publishStatus: '发布成功',
-          },
-          components: { skills: [], commands: [], agents: [] },
-          publishChecks: {
-            beta: {
-              canPublish,
-              message: canPublish
-                ? '与已发布版本 v1.3.0 存在变更，可发布新版本'
-                : '当前配置与已发布版本 v1.3.0 完全一致，无需重新发布',
-            },
-          },
-        }),
-      });
-    });
-
     const harness = new HarnessManagementPage(page);
     await mountWorkflowPage(page);
     await expect(
@@ -336,6 +314,9 @@ test.describe('Harness 工作流服务端列表', () => {
     await expect(
       harness.workflowInventoryRow('cli工具开发工作流').locator('.wf-changed-badge'),
     ).toHaveText('否');
+    await expect(
+      harness.workflowInventoryRow('未知变更工作流').locator('.wf-changed-badge'),
+    ).toHaveText('-');
 
     await harness.workflowStatusButton('待发布').click();
     await expect(

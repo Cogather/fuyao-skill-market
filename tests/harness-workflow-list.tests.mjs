@@ -82,10 +82,6 @@ try {
     '/src/services/skillMarket/businessScenarioDesignService.ts',
   );
   const { default: Page } = await server.ssrLoadModule('/src/views/skill/HarnessWorkflowsPage.vue');
-  const { getHarnessAssetApi } = await server.ssrLoadModule(
-    '/src/services/skillMarket/assetManagementService.ts',
-  );
-  const releaseApi = getHarnessAssetApi();
   function mount(isHttp = true, active = true) {
     const departments = reactive([
       { _id: 'root', name: '研发部', path: ['研发部'], parentId: null, deptCode: 'dept-root' },
@@ -199,49 +195,14 @@ try {
     });
   });
 
-  await test('Published change labels come from beta publish checks instead of list changed flags', async () => {
+  await test('Only the published filter renders row.changed values and the tag filter stays in its header', async () => {
     const rows = [
-      { ...row('changed-yes', '已发布'), changed: false },
-      { ...row('changed-no', '已发布'), changed: true },
-      { ...row('changed-unknown', '已发布'), changed: true },
-    ];
-    api.queryHarnessWorkflowList = async () =>
-      success({ total: 3, pageNo: 1, pageSize: 10, list: rows });
-    releaseApi.queryExtensionReleaseContext = async (_scope, asset) => {
-      const index = JSON.parse(asset.id).at(-1);
-      return {
-        scene: {
-          publishChecks:
-            index < 2 ? { beta: { canPublish: index === 0, message: '发布检查提示' } } : {},
-        },
-      };
-    };
-    const { state } = mount();
-    await settle();
-    state.statusFilter.value = '已发布';
-    await settle();
-    await state.loadPublishedChanges();
-    const values = state.visibleRows.value.map((item) => state.publishedChanges.value[item.id]);
-    assert.deepEqual(values, [true, false, null]);
-    assert.deepEqual(
-      state.visibleRows.value.map((item) =>
-        state.workflowChangeLabel(state.publishedChanges.value[item.id]),
-      ),
-      ['是', '否', '-'],
-    );
-    assert.equal(state.visibleRows.value[0].changed, false);
-    assert.equal(state.visibleRows.value[1].changed, true);
-  });
-
-  await test('Only the published filter renders change labels and the tag filter stays in its header', async () => {
-    const rows = [
-      { ...row('changed-yes', '已发布'), changed: false },
+      { ...row('changed-yes', '已发布'), changed: true },
       { ...row('changed-no', '已发布'), changed: false },
       { ...row('changed-unknown', '已发布'), changed: null },
     ];
     api.queryHarnessWorkflowList = async () =>
       success({ total: 3, pageNo: 1, pageSize: 10, list: rows });
-    releaseApi.queryExtensionReleaseContext = () => new Promise(() => {});
     const { workspace } = mount();
     await settle();
     app?.unmount();
@@ -257,11 +218,6 @@ try {
         state.inventoryError.value = '';
         state.httpRows.value = rows;
         state.httpTotal.value = rows.length;
-        if (renderStatus === '已发布') {
-          state.publishedChanges.value = Object.fromEntries(
-            state.visibleRows.value.map((item, index) => [item.id, [true, false, null][index]]),
-          );
-        }
         return state;
       };
       const renderPage = () =>
