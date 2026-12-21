@@ -1012,7 +1012,21 @@ const tabPanelFillStyle = computed(() => {
   };
 });
 
-const overviewIframeSrc = import.meta.env.VITE_AGENT_CENTER_AI_API_BASE || '';
+let overviewSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+const overviewSearchQuery = ref('');
+
+const overviewIframeSrc = computed(() => {
+  const base = import.meta.env.VITE_AGENT_CENTER_AI_API_BASE || '';
+  const q = overviewSearchQuery.value.trim();
+  if (!base) {
+    return '';
+  }
+  if (!q) {
+    return base;
+  }
+  const separator = base.includes('?') ? '&' : '?';
+  return `${base}${separator}q=${encodeURIComponent(q)}`;
+});
 
 // 热榜 iframe 链接固定不变，由环境变量提供
 const hotIframeSrc = import.meta.env.VITE_HOT_SKILL_IFRAME_SRC || '';
@@ -1213,6 +1227,10 @@ onBeforeUnmount(() => {
   if (overviewDimensionResizeFrame) {
     window.cancelAnimationFrame(overviewDimensionResizeFrame);
   }
+  if (overviewSearchDebounceTimer) {
+    clearTimeout(overviewSearchDebounceTimer);
+    overviewSearchDebounceTimer = null;
+  }
   stopOpsDimensionResize();
 });
 
@@ -1315,6 +1333,13 @@ const changeOverviewTab = async (tabName: string) => {
 const onSearchKeyWord = async (event: Event) => {
   const query = (event.target as HTMLInputElement).value;
   overviewFilterObj.value.keyword = query;
+  // 同步搜索词到 overviewIframeSrc 的 q 参数（防抖300ms）
+  if (overviewSearchDebounceTimer) {
+    clearTimeout(overviewSearchDebounceTimer);
+  }
+  overviewSearchDebounceTimer = setTimeout(() => {
+    overviewSearchQuery.value = query;
+  }, 300);
   await reloadOverviewFirstPageFromUserInput();
 };
 
@@ -1649,8 +1674,21 @@ async function loadHotSkillCards(): Promise<void> {
 const onSearchHot = async (e: Event | KeyboardEvent) => {
   const value = (e.target as HTMLInputElement).value;
   hotSearch.value = value;
+  if (e.type === 'keydown') {
+    // 回车触发搜索：携带搜索词跳转到全部技能页
+    hotSearchToOverview(value);
+    return;
+  }
   await loadHotSkillCards();
 }
+
+const hotSearchToOverview = (value: string) => {
+  const q = (value ?? '').trim();
+  search.value = q;
+  overviewSearchQuery.value = q;
+  hotSearch.value = '';
+  goTab('overview');
+};
 
 const setHotSearchMode = async (mode: 'normal' | 'smart'): Promise<void> => {
   if (hotSearchMode.value === mode) {
@@ -4091,7 +4129,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
       </section>
 
       <div class="hot-search-row" role="search">
-        <div class="hot-search-mode" role="radiogroup" aria-label="检索模式">
+        <div v-if="false" class="hot-search-mode" role="radiogroup" aria-label="检索模式">
           <button
             type="button"
             class="hot-search-mode-item"
@@ -4144,12 +4182,12 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           <input
             v-model="hotSearch"
             type="search"
-            placeholder="搜索热门 Skill / 创建者 / 描述"
+            placeholder="输出名称或描述搜索 Skill"
             @keydown.enter="onSearchHot"
             @input="onSearchHot"
           />
         </label>
-        <button type="button" class="hot-search-more" @click="goTab('overview')">
+        <button type="button" class="hot-search-more" @click="hotSearchToOverview(hotSearch)">
           探索全部技能 <span aria-hidden="true">→</span>
         </button>
       </div>
@@ -4181,7 +4219,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           </div>
         </div>
 
-<!-- 新增：嵌入 AgentCenter 热榜页 -->
+        <!-- 新增：嵌入 AgentCenter 热榜页 -->
         <iframe
           v-if="hotIframeSrc"
           :src="hotIframeSrc"
@@ -4202,7 +4240,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
         />
 
         <!-- 原热门 Skill 卡片列表，默认隐藏，保留代码便于回退 -->
-        <div v-if="hotSkills.length > 0" class="hot-skill-grid">
+        <div v-if="false && hotSkills.length > 0" class="hot-skill-grid">
           <SkillCard
             v-for="(s, index) in hotSkills"
             :key="s.id"
@@ -5200,10 +5238,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
       </div>
     </div>
 
-    <div
-      v-else-if="innerTab === 'ops' && !showLegacyOpsDashboard"
-      class="ops-embed-wrap"
-    >
+    <div v-else-if="innerTab === 'ops' && !showLegacyOpsDashboard" class="ops-embed-wrap">
       <iframe
         class="ops-embed-frame"
         :src="opsIframeSrc"
