@@ -1680,7 +1680,7 @@ const onSearchHot = async (e: Event | KeyboardEvent) => {
     return;
   }
   await loadHotSkillCards();
-}
+};
 
 const hotSearchToOverview = (value: string) => {
   const q = (value ?? '').trim();
@@ -4182,7 +4182,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
           <input
             v-model="hotSearch"
             type="search"
-            placeholder="输出名称或描述搜索 Skill"
+            placeholder="输入名称或描述搜索 Skill"
             @keydown.enter="onSearchHot"
             @input="onSearchHot"
           />
