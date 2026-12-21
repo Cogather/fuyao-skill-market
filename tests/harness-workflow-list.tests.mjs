@@ -248,7 +248,7 @@ try {
     }
   });
 
-  await test('Tag filters send repeated tag names, reset pagination and omit empty selections', async () => {
+  await test('Tag selections batch until confirmation, cancel safely and clear on confirm', async () => {
     const requests = [];
     api.queryHarnessWorkflowList = async (params) => {
       requests.push(params);
@@ -265,14 +265,33 @@ try {
 
     state.page.value = 2;
     await settle();
-    state.tagFilter.value = ['AI 提效', '研发效能'];
+    const beforeSelection = requests.length;
+    state.tagFilterDraft.value = ['AI 提效'];
     await settle();
+    assert.equal(requests.length, beforeSelection, 'the first draft tag must not refresh the list');
+    state.tagFilterDraft.value = ['AI 提效', '研发效能'];
+    await settle();
+    assert.equal(requests.length, beforeSelection, 'additional draft tags must not refresh');
+    state.confirmTagFilter();
+    await settle();
+    assert.equal(requests.length, beforeSelection + 1, 'one confirmation sends one request');
     assert.equal(state.page.value, 1);
     assert.deepEqual(requests.at(-1).tagNames, ['AI 提效', '研发效能']);
 
     state.clearTagFilter();
     await settle();
+    assert.equal(requests.length, beforeSelection + 1, 'clearing the draft must not refresh');
+    assert.deepEqual(requests.at(-1).tagNames, ['AI 提效', '研发效能']);
+    state.confirmTagFilter();
+    await settle();
+    assert.equal(requests.length, beforeSelection + 2);
     assert.equal(Object.hasOwn(requests.at(-1), 'tagNames'), false);
+
+    state.tagFilterDraft.value = ['AI 提效'];
+    state.cancelTagFilter();
+    await settle();
+    assert.equal(requests.length, beforeSelection + 2, 'cancel must not apply the draft');
+    assert.deepEqual(state.tagFilter.value, []);
   });
 
   await test('Page size changes reset HTTP pagination and page jumps stay within the result range', async () => {
