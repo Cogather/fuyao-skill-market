@@ -19,6 +19,8 @@ import type {
   CreateSkillMasterManagementParams,
   CreateSkillPlanningSupplementBody,
   ExpertCheckDto,
+  MySkillListRecordDto,
+  MySkillsParams,
   SkillEvaluationDetailParams,
   SkillEvaluationDetailResponseDto,
   SkillPlanningDepartmentAdminsBody,
@@ -256,8 +258,8 @@ export const skillBaseService = {
   },
 
   // 我的发布列表查询接口
-  queryMySkills: (params: any): any => {
-    return httpRequest.skill<any>({
+  queryMySkills: (params: MySkillsParams): Promise<ApiEnvelope<MySkillListRecordDto[]>> => {
+    return httpRequest.skill<ApiEnvelope<MySkillListRecordDto[]>>({
       url: '/my',
       method: 'get',
       params,
