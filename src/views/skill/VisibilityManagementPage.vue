@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import HarnessSelect from '../../components/skill/HarnessSelect.vue';
+import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import VisibilityDepartmentTree from '../../components/skill/VisibilityDepartmentTree.vue';
 import { useSkillMarketStore } from '../../stores/skillMarketStore';
 import { useProfileStore } from '../../stores/userStore';
@@ -46,12 +46,17 @@ const backendDepartmentTree = ref<MarketDeptForestNode[]>([]);
 const backendDepartmentTreeReady = ref(false);
 const departmentTreeLoadError = ref('');
 let departmentTreeSequence = 0;
-const departmentTree = computed<MarketDeptForestNode[]>(() => {
-  if (transportIsHttp && backendDepartmentTreeReady.value) return backendDepartmentTree.value;
+const fallbackDepartmentTree = computed<MarketDeptForestNode[]>(() => {
   if (props.departmentTree?.length) return props.departmentTree;
   const source = transportIsHttp ? marketStore.departmentList : getMockMarketDepartmentsTree();
   return mapDepartmentTreeDtoToForest(coerceDepartmentTreeFromUnknown(source));
 });
+const departmentTree = computed<MarketDeptForestNode[]>(() =>
+  transportIsHttp && backendDepartmentTreeReady.value
+    ? backendDepartmentTree.value
+    : fallbackDepartmentTree.value,
+);
+const DEPARTMENT_MAX_LEVEL = Number.POSITIVE_INFINITY;
 
 type DepartmentOption = {
   code: string;
@@ -83,9 +88,14 @@ const productDepartmentOptions = computed(() => {
   const leaves = departmentOptions.value.filter((option) => option.leaf && option.code);
   return leaves.length ? leaves : departmentOptions.value.filter((option) => option.code);
 });
-const departmentNameByCode = computed(
-  () => new Map(departmentOptions.value.map((option) => [option.code, option.name])),
-);
+const fallbackDepartmentOptions = computed(() => flattenDepartments(fallbackDepartmentTree.value));
+const departmentNameByCode = computed(() => {
+  const names = new Map(
+    fallbackDepartmentOptions.value.map((option) => [option.code, option.name]),
+  );
+  departmentOptions.value.forEach((option) => names.set(option.code, option.name));
+  return names;
+});
 const departmentKeyword = ref('');
 const visibleDepartmentTree = computed(() => {
   const keyword = departmentKeyword.value.trim().toLocaleLowerCase();
@@ -123,6 +133,19 @@ let productRequestSequence = 0;
 const hideType = ref<'departments' | 'products'>('departments');
 const selectedDeptCodes = ref<string[]>([]);
 const selectedProductDeptCode = ref('');
+const selectedProductDeptPath = computed<string[]>({
+  get: () =>
+    departmentOptions.value.find((option) => option.code === selectedProductDeptCode.value)?.path ??
+    [],
+  set: (path) => {
+    selectedProductDeptCode.value =
+      departmentOptions.value.find(
+        (option) =>
+          option.path.length === path.length &&
+          option.path.every((segment, index) => segment === path[index]),
+      )?.code ?? '';
+  },
+});
 const products = ref<VisibilityProduct[]>([]);
 const selectedProductCodes = ref<string[]>([]);
 const productsLoading = ref(false);
@@ -433,21 +456,20 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else class="visibility-selector">
-            <label class="visibility-field">
+            <div class="visibility-field">
               <span>所属部门</span>
-              <HarnessSelect
-                v-model="selectedProductDeptCode"
+              <MarketDeptCascader
+                v-model="selectedProductDeptPath"
+                class="visibility-department-cascader"
                 aria-label="选择产品所属部门"
-                :searchable="true"
+                :tree="departmentTree"
+                :max-level="DEPARTMENT_MAX_LEVEL"
                 :disabled="mutating || productsLoading"
-                :options="
-                  productDepartmentOptions.map((option) => ({
-                    value: option.code,
-                    label: option.path.join(' / '),
-                  }))
-                "
+                selection-mode="confirm"
+                :searchable="true"
+                all-label="请选择部门"
               />
-            </label>
+            </div>
             <p v-if="productsLoading" class="visibility-empty" role="status">产品加载中…</p>
             <div v-else-if="productsError" class="visibility-products-error" role="alert">
               <span>{{ productsError }}</span>
@@ -536,14 +558,29 @@ onBeforeUnmount(() => {
                 部门 <span>{{ hidden.deptCodes.length }}</span>
               </h3>
               <div v-if="hiddenDepartments.length" class="visibility-hidden-list">
-                <div v-for="department in hiddenDepartments" :key="department.code">
-                  <span>
+                <div
+                  v-for="department in hiddenDepartments"
+                  :key="department.code"
+                  class="visibility-hidden-department"
+                >
+                  <span class="visibility-hidden-department__avatar" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                      <rect x="8" y="3" width="8" height="6" rx="1.5" />
+                      <rect x="3" y="15" width="7" height="6" rx="1.5" />
+                      <rect x="14" y="15" width="7" height="6" rx="1.5" />
+                      <path d="M12 9v3M6.5 15v-3h11v3" />
+                    </svg>
+                  </span>
+                  <span class="visibility-hidden-department__text">
                     <strong>{{ department.name }}</strong>
-                    <code>{{ department.code }}</code>
+                    <code v-if="department.name !== department.code" :title="department.code">
+                      {{ department.code }}
+                    </code>
                   </span>
                   <button
                     type="button"
                     :disabled="mutating"
+                    :aria-label="`取消隐藏部门 ${department.name}`"
                     @click="unhideDepartment(department.code)"
                   >
                     {{ operatingKey === `department:${department.code}` ? '处理中…' : '取消隐藏' }}
@@ -763,6 +800,15 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+.visibility-department-cascader {
+  width: 100%;
+}
+
+.visibility-department-cascader :deep(.market-dept-cascader-trigger) {
+  width: 100%;
+  background: #fff;
+}
+
 .visibility-product-options {
   display: grid;
   gap: 6px;
@@ -923,6 +969,44 @@ onBeforeUnmount(() => {
 
 .visibility-hidden-list > div > span {
   flex: 1;
+}
+
+.visibility-hidden-list > .visibility-hidden-department {
+  justify-content: flex-start;
+  padding: 14px;
+  border-color: #dbe7fb;
+  background: linear-gradient(135deg, #f8fbff, #fff);
+}
+
+.visibility-hidden-list > .visibility-hidden-department > .visibility-hidden-department__avatar {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #eaf2ff;
+  color: #3b6fd4;
+}
+
+.visibility-hidden-department__avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.visibility-hidden-list .visibility-hidden-department__text {
+  flex: 1;
+}
+
+.visibility-hidden-list .visibility-hidden-department__text strong {
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.visibility-hidden-department button {
+  margin-left: auto;
 }
 
 .visibility-hidden-list button {

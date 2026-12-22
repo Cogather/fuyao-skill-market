@@ -341,6 +341,9 @@ try {
     await state.loadProducts();
     assert.deepEqual(productQueries, [{ deptCode: 'D2' }]);
     assert.deepEqual(state.products.value, [{ productCode: 'P1', productName: '产品一' }]);
+    assert.deepEqual(state.selectedProductDeptPath.value, ['平台组']);
+    state.selectedProductDeptPath.value = ['平台组'];
+    assert.equal(state.selectedProductDeptCode.value, 'D2');
     state.selectedProductCodes.value = ['P1'];
     await state.submitHide();
     assert.deepEqual(writes, [{ products: [{ productCode: 'P1', productName: '产品一' }] }]);
@@ -373,6 +376,31 @@ try {
     assert.match(state.departmentTreeLoadError.value, /dept-tree unavailable/);
     assert.deepEqual(state.hidden.value.deptCodes, ['D1']);
     assert.equal(state.permissionDenied.value, false);
+  });
+
+  await test('hidden department names survive backend pruning and an empty successful tree stays empty', async () => {
+    visibilityService.getCachedHidden = () => undefined;
+    visibilityService.clearCache = () => {};
+    visibilityService.queryHidden = async () => ({ deptCodes: ['D1'], products: [] });
+    harnessDeptTreeService.get = async () => [];
+    const portalTree = [
+      {
+        id: 'D1',
+        deptCode: 'D1',
+        name: '云核心网产品数据开发部',
+        path: '云核心网产品线/云核心网产品数据开发部',
+        levelNo: 6,
+        children: [],
+      },
+    ];
+    const { state } = await mount(VisibilityPage, {
+      userId: 'visibility-admin',
+      departmentTree: portalTree,
+    });
+    assert.deepEqual(state.departmentTree.value, []);
+    assert.equal(state.hiddenDepartments.value[0].name, '云核心网产品数据开发部');
+    assert.equal(state.hiddenDepartments.value[0].code, 'D1');
+    assert.equal(state.departmentTreeLoadError.value, '');
   });
 
   await test('a revoked permission replaces the page with the unified no-permission state', async () => {

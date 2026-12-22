@@ -199,6 +199,7 @@ test.describe('Harness 工作流服务端列表', () => {
       '部门 / 产品',
       '状态',
       '所属业务场景',
+      '标签',
       'Command 入口',
       '操作',
     ]);
@@ -266,6 +267,61 @@ test.describe('Harness 工作流服务端列表', () => {
       'data-open-count',
       '0',
     );
+  });
+
+  test('是否变更仅在已发布列表显示，并直接采用列表 changed 字段', async ({ page }) => {
+    await prepare(page);
+    const changedYes = {
+      ...workflow('未命名工作流', '已发布'),
+      sceneExtensionCode: 'changed-yes-extension',
+      changed: true,
+    };
+    const changedNo = {
+      ...workflow('cli工具开发工作流', '已发布'),
+      sceneExtensionCode: 'changed-no-extension',
+      changed: false,
+    };
+    const changedUnknown = {
+      ...workflow('未知变更工作流', '已发布'),
+      sceneExtensionCode: 'changed-unknown-extension',
+      changed: null,
+    };
+    await page.route('**/api/harness/workflow/list**', async (route) => {
+      const status = new URL(route.request().url()).searchParams.get('status');
+      const list =
+        status === '已发布'
+          ? [changedYes, changedNo, changedUnknown]
+          : status === '待发布'
+            ? [workflow('待发布流程', '待发布')]
+            : [workflow('设计中流程', '开发中')];
+      await route.fulfill({
+        json: success({ total: list.length, pageNo: 1, pageSize: 10, list }),
+      });
+    });
+    const harness = new HarnessManagementPage(page);
+    await mountWorkflowPage(page);
+    await expect(
+      harness.workflowsTable.getByRole('columnheader', { name: '是否变更', exact: true }),
+    ).toHaveCount(0);
+
+    await harness.workflowStatusButton('已发布').click();
+    await expect(
+      harness.workflowsTable.getByRole('columnheader', { name: '是否变更', exact: true }),
+    ).toBeVisible();
+    await expect(
+      harness.workflowInventoryRow('未命名工作流').locator('.wf-changed-badge'),
+    ).toHaveText('是');
+    await expect(
+      harness.workflowInventoryRow('cli工具开发工作流').locator('.wf-changed-badge'),
+    ).toHaveText('否');
+    await expect(
+      harness.workflowInventoryRow('未知变更工作流').locator('.wf-changed-badge'),
+    ).toHaveText('-');
+
+    await harness.workflowStatusButton('待发布').click();
+    await expect(
+      harness.workflowsTable.getByRole('columnheader', { name: '是否变更', exact: true }),
+    ).toHaveCount(0);
   });
 
   test('仅有 Command 的工作流显示查看按钮，并支持展开内容与失败重试', async ({ page }) => {
@@ -561,7 +617,9 @@ test.describe('Harness 工作流服务端列表', () => {
     expect(publishDetails[0]!.postDataJSON()).not.toHaveProperty('userId');
 
     const publishCheckMessage = publish.locator('.publish-check-message');
-    const confirmPublish = page.getByRole('region', { name: 'Extension 发布组装' }).getByRole('button', { name: '确认发布', exact: true });
+    const confirmPublish = page
+      .getByRole('region', { name: 'Extension 发布组装' })
+      .getByRole('button', { name: '确认发布', exact: true });
     await expect(publishCheckMessage).toHaveText(
       '当前配置与已发布版本 v1.3.0 完全一致，无需重新发布',
     );
@@ -693,7 +751,11 @@ test.describe('Harness 工作流服务端列表', () => {
     await expect(publish).not.toContainText(
       '清单中的 Skill、Command 和 Agent 将随 Extension 一起发布至 Agent Center 平台。',
     );
-    await expect(page.getByRole('region', { name: 'Extension 发布组装' }).getByRole('button', { name: '确认发布', exact: true })).toBeEnabled();
+    await expect(
+      page
+        .getByRole('region', { name: 'Extension 发布组装' })
+        .getByRole('button', { name: '确认发布', exact: true }),
+    ).toBeEnabled();
   });
 
   test('失败可重试，空筛选仍可切换，过期请求不能覆盖新的状态结果', async ({ page }) => {
