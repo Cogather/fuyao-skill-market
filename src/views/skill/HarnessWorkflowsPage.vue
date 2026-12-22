@@ -85,6 +85,8 @@ const productFilter = useHarnessFilterMemory(
 );
 const statusFilter = ref<StatusFilter>('全部');
 const tagFilter = ref<string[]>([]);
+const tagFilterDraft = ref<string[]>([]);
+const tagFilterDetails = ref<HTMLDetailsElement | null>(null);
 const tagOptions = ref<string[]>([]);
 const tagOptionsLoading = ref(false);
 const tagOptionsError = ref('');
@@ -173,11 +175,30 @@ async function loadTagOptions(force = false): Promise<void> {
 }
 
 function onTagFilterToggle(event: Event): void {
-  if ((event.currentTarget as HTMLDetailsElement).open) void loadTagOptions();
+  if (!(event.currentTarget as HTMLDetailsElement).open) return;
+  tagFilterDraft.value = [...tagFilter.value];
+  void loadTagOptions();
+}
+
+function closeTagFilter(): void {
+  if (tagFilterDetails.value) tagFilterDetails.value.open = false;
 }
 
 function clearTagFilter(): void {
-  tagFilter.value = [];
+  tagFilterDraft.value = [];
+}
+
+function confirmTagFilter(): void {
+  const next = [...tagFilterDraft.value];
+  const changed =
+    next.length !== tagFilter.value.length || next.some((tag) => !tagFilter.value.includes(tag));
+  if (changed) tagFilter.value = next;
+  closeTagFilter();
+}
+
+function cancelTagFilter(): void {
+  tagFilterDraft.value = [...tagFilter.value];
+  closeTagFilter();
 }
 
 function normalizeWorkflowStatus(status: unknown, releaseCount = 0): WorkflowStatus {
@@ -524,12 +545,13 @@ watch(
   },
   { immediate: true },
 );
-
 function selectDept(id: string) {
   selectDepartment(id);
   productFilter.value = '';
   statusFilter.value = '全部';
   tagFilter.value = [];
+  tagFilterDraft.value = [];
+  closeTagFilter();
   page.value = 1;
 }
 
@@ -667,12 +689,16 @@ onBeforeUnmount(() => {
                     <th scope="col">层级</th>
                     <th scope="col">部门 / 产品</th>
                     <th scope="col">状态</th>
-                    <th scope="col">是否变更</th>
+                    <th v-if="statusFilter === '已发布'" scope="col">是否变更</th>
                     <th scope="col">所属业务场景</th>
                     <th scope="col">
                       <div class="wf-tag-th">
                         <span>标签</span>
-                        <details class="workflow-tag-filter" @toggle="onTagFilterToggle">
+                        <details
+                          ref="tagFilterDetails"
+                          class="workflow-tag-filter"
+                          @toggle="onTagFilterToggle"
+                        >
                           <summary aria-label="按标签筛选工作流">
                             <span class="workflow-tag-filter__summary-text">
                               {{
@@ -688,7 +714,7 @@ onBeforeUnmount(() => {
                               <span>选择标签（可多选）</span>
                               <button
                                 type="button"
-                                :disabled="!tagFilter.length"
+                                :disabled="!tagFilterDraft.length"
                                 @click="clearTagFilter"
                               >
                                 清空
@@ -715,12 +741,23 @@ onBeforeUnmount(() => {
                                 :key="tag"
                                 class="workflow-tag-filter__option"
                               >
-                                <input v-model="tagFilter" type="checkbox" :value="tag" />
+                                <input v-model="tagFilterDraft" type="checkbox" :value="tag" />
                                 <span>{{ tag }}</span>
                               </label>
                               <p v-if="!tagOptions.length" class="workflow-tag-filter__feedback">
                                 暂无可选标签
                               </p>
+                            </div>
+                            <div class="workflow-tag-filter__footer">
+                              <span>已选 {{ tagFilterDraft.length }} 项</span>
+                              <div>
+                                <button type="button" class="is-cancel" @click="cancelTagFilter">
+                                  取消
+                                </button>
+                                <button type="button" class="is-confirm" @click="confirmTagFilter">
+                                  确定
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </details>
@@ -747,7 +784,7 @@ onBeforeUnmount(() => {
                         {{ row.status }}
                       </span>
                     </td>
-                    <td>
+                    <td v-if="statusFilter === '已发布'">
                       <span
                         class="wf-changed-badge"
                         :class="{ 'is-changed': row.changed === true }"
@@ -1187,6 +1224,37 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   color: #b91c1c;
+}
+.workflow-tag-filter__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f5;
+  color: #64748b;
+  font-size: 12px;
+}
+.workflow-tag-filter__footer > div {
+  display: flex;
+  gap: 8px;
+}
+.workflow-tag-filter__footer button {
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.workflow-tag-filter__footer .is-cancel {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #475569;
+}
+.workflow-tag-filter__footer .is-confirm {
+  border: 1px solid var(--blue);
+  background: var(--blue);
+  color: #fff;
 }
 .selector-divider {
   flex-shrink: 0;
