@@ -4100,6 +4100,12 @@
   overflow-x: auto;
 }
 
+.my-release-panel .my-release-pagination {
+  margin-top: 12px;
+  border: 1px solid var(--market-line);
+  border-radius: 8px;
+}
+
 .my-release-panel .table {
   width: 100%;
   border-collapse: separate;

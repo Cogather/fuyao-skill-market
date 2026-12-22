@@ -2,17 +2,27 @@
 import { computed, ref, watch } from 'vue';
 import HarnessSelect from './HarnessSelect.vue';
 
-const props = defineProps<{
-  page: number;
-  pageSize: number;
-  total: number;
-  loading: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    page: number;
+    pageSize: number;
+    total: number;
+    loading: boolean;
+    pageSizes?: number[];
+    label?: string;
+  }>(),
+  {
+    pageSizes: () => [10, 20, 50, 100],
+    label: '资产清单分页',
+  },
+);
 const emit = defineEmits<{
   'page-change': [page: number];
   'page-size-change': [size: number];
 }>();
-const pageSizeOptions = [10, 20, 50, 100].map((value) => ({ value, label: `${value}条/页` }));
+const pageSizeOptions = computed(() =>
+  props.pageSizes.map((value) => ({ value, label: `${value}条/页` })),
+);
 const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)));
 const pageNumbers = computed(() => {
   const start = Math.max(1, Math.min(props.page - 3, totalPages.value - 6));
@@ -31,13 +41,13 @@ function goToPage(value: number | string): void {
   const page = Number.isFinite(parsed)
     ? Math.min(totalPages.value, Math.max(1, Math.trunc(parsed)))
     : props.page;
-  jumpPage.value = String(page);
+  jumpPage.value = String(props.page);
   if (!props.loading && page !== props.page) emit('page-change', page);
 }
 </script>
 
 <template>
-  <nav class="catalog-pagination" aria-label="资产清单分页">
+  <nav class="catalog-pagination" :aria-label="label">
     <span class="catalog-pagination__total">共 {{ total }} 条</span>
     <div class="catalog-pagination__controls">
       <HarnessSelect

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { CSSProperties } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import HarnessCatalogPagination from '../../components/skill/HarnessCatalogPagination.vue';
 import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import SkillCard from '../../components/skill/SkillCard.vue';
 import SkillDetailDialog from '../../components/skill/SkillDetailDialog.vue';
@@ -13,6 +14,8 @@ import ReviewCenterPage from '../skill/ReviewCenterPage.vue';
 import companyOpsDashboardJson from '/src/mock/opsDashboardCompanyDefault.json?raw';
 import type {
   BusinessDimensionDto,
+  MySkillListRecordDto,
+  MySkillsParams,
   OrganizationDto,
   SkillFileTreeField,
   SkillListRecordDto,
@@ -61,8 +64,13 @@ const departmentList = computed(() => skillMarketStore.departmentList);
 
 const skills = ref<any[]>([]);
 const newSkills = ref<any[]>([]);
-const myPublishedSkills = ref<any[]>([]);
-const myReleaseTableWrapRef = ref<HTMLElement | null>(null);
+type ReleaseFilterKey = 'all' | 'personal' | 'aiEvolution' | 'orgPublish' | 'coreApply';
+
+const releaseFilter = ref<ReleaseFilterKey>('all');
+const showMyReleaseList = computed(
+  () => releaseFilter.value !== 'orgPublish' && releaseFilter.value !== 'aiEvolution',
+);
+const myPublishedSkills = ref<MySkillListRecordDto[]>([]);
 const totalDownloads = ref<any>(0);
 const totalSkills = ref(0);
 const orgCount = ref(0);
@@ -1111,18 +1119,6 @@ function effectiveSkillUserId(): string {
   return userId.value?.trim() || '';
 }
 
-const debounce = (fn: any, delay: number): any => {
-  let timer: any;
-  return () => {
-    if (timer) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(() => {
-      fn();
-    }, delay);
-  };
-};
-
 const debounceScroll = handleScroll;
 
 function firstRouteString(value: unknown): string {
@@ -1198,6 +1194,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  myReleaseRequestId += 1;
+  myReleaseStatsRequestId += 1;
   closeDeleteConfirm();
   closeDetailDeleteConfirm();
   overviewDimensionPanelCleanup?.();
@@ -1700,64 +1698,71 @@ const setHotSearchMode = async (mode: 'normal' | 'smart'): Promise<void> => {
   }
 };
 
-const myReleasePageNumValue = ref<number>(1);
-const myReleasePageSizeValue = ref<number>(16);
-
-const myReleasePage = reactive<any>({
+const myReleasePage = reactive({
   total: 0,
-  pageIndex: myReleasePageNumValue.value,
-  pageSize: myReleasePageSizeValue.value,
-  pageSizeOptions: [10, 20, 50, 100],
+  pageIndex: 1,
+  pageSize: 16,
 });
+const myReleasePageSizes = [10, 16, 20, 50, 100];
+const myReleaseLoading = ref(false);
+const myReleaseLoadError = ref(false);
+let myReleaseRequestId = 0;
+let myReleaseStatsRequestId = 0;
 
-const myReleaseFilterObj = ref<any>({
-  pageNo: myReleasePage.pageIndex,
-  pageSize: myReleasePage.pageSize,
-});
+async function fetchMyReleasePage(params: MySkillsParams) {
+  const res = await skillBaseService.queryMySkills(params);
+  if (!res?.meta?.success) {
+    throw new Error(serviceMessage(res, '我的发布加载失败'));
+  }
+  const total = Number(res.meta.number);
+  if (!Array.isArray(res.data) || !Number.isSafeInteger(total) || total < 0) {
+    throw new Error('我的发布返回的数据格式不正确');
+  }
+  return { records: res.data, total };
+}
 
-let myReleaseLastScrollTop = 0; // 上一次的滚动位置
-const myReleaseHandleScroll = async () => {
-  const el = myReleaseTableWrapRef.value;
-  if (!el) {
-    return;
-  }
-  const scrollTop = el.scrollTop;
-  if (scrollTop <= myReleaseLastScrollTop - 100) {
-    // 正在向上滚动
-    myReleaseLastScrollTop = scrollTop;
-    return;
-  }
-  const windowHeight = el.clientHeight;
-  const documentHeight = el.scrollHeight;
-  // 判断是否滚动到底部
-  if (scrollTop + windowHeight >= documentHeight) {
-    // 如果还有更多数据，加载下一页
-    if (myReleasePage.pageIndex * myReleasePage.pageSize < myReleasePage.total) {
-      myReleasePage.pageIndex += 1;
-      myReleaseFilterObj.value.pageNo += 1;
-      await loadMyPublishedSkills(true);
-      setTimeout(() => {
-        el.scrollTop = el.scrollHeight;
-      }, 0);
+async function loadMyPublishedSkills(
+  pageNo = myReleasePage.pageIndex,
+  pageSize = myReleasePage.pageSize,
+): Promise<void> {
+  const requestId = ++myReleaseRequestId;
+  const status = releaseFilter.value === 'personal' ? '个人级' : undefined;
+  myReleaseLoading.value = true;
+  myReleaseLoadError.value = false;
+  try {
+    if (transportIsHttp) {
+      await waitUserIdAndDepartmentList();
+    }
+    if (requestId !== myReleaseRequestId) {
+      return;
+    }
+    const params = { pageNo, pageSize, status, userId: effectiveSkillUserId() };
+    let result = await fetchMyReleasePage(params);
+    while (requestId === myReleaseRequestId) {
+      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+      if (params.pageNo <= lastPage) {
+        myPublishedSkills.value = result.records;
+        Object.assign(myReleasePage, {
+          pageIndex: params.pageNo,
+          pageSize,
+          total: result.total,
+        });
+        return;
+      }
+      // 删除当前页最后一条后，回到仍有数据的最后一页。
+      params.pageNo = lastPage;
+      result = await fetchMyReleasePage(params);
+    }
+  } catch (e) {
+    if (requestId === myReleaseRequestId) {
+      myReleaseLoadError.value = true;
+      showToast(e instanceof Error ? e.message : '我的发布加载失败');
+    }
+  } finally {
+    if (requestId === myReleaseRequestId) {
+      myReleaseLoading.value = false;
     }
   }
-  myReleaseLastScrollTop = scrollTop;
-};
-
-const debounceMyReleaseScroll = debounce(myReleaseHandleScroll, 200);
-
-async function loadMyPublishedSkills(isPageOver?: boolean): Promise<void> {
-  if (transportIsHttp) {
-    await waitUserIdAndDepartmentList();
-  }
-  myReleaseFilterObj.value.userId = effectiveSkillUserId();
-  const res = await skillBaseService.queryMySkills(myReleaseFilterObj.value);
-  if (!res.meta.success || !res.data) {
-    showToast(res.message || '我的发布加载失败');
-    return;
-  }
-  myReleasePage.total = res.meta.number;
-  myPublishedSkills.value = isPageOver ? [...myPublishedSkills.value, ...res.data] : [...res.data];
 }
 
 function myPublishCurrentLayerText(row: SkillListRecordDto): string {
@@ -1802,24 +1807,64 @@ function myPublishStatusPill(row: SkillListRecordDto): { label: string; cls: str
   return { label: st || lg || '—', cls: 'st-neutral' };
 }
 
-const myReleaseStatusStats = computed(() => {
-  const stats = {
-    personal: 0,
-    reviewing: 0,
-    organization: 0,
-  };
-  for (const row of myPublishedSkills.value as SkillListRecordDto[]) {
-    const pill = myPublishStatusPill(row);
-    if (pill.cls === 'st-personal') {
-      stats.personal += 1;
-    } else if (pill.cls === 'st-reviewing-dev') {
-      stats.reviewing += 1;
-    } else if (pill.cls === 'st-published') {
-      stats.organization += 1;
+const myReleaseStatusStats = ref<{
+  personal: number;
+  reviewing: number;
+  organization: number;
+} | null>(null);
+
+async function loadMyReleaseStatusStats(): Promise<void> {
+  const requestId = ++myReleaseStatsRequestId;
+  myReleaseStatusStats.value = null;
+  try {
+    if (transportIsHttp) {
+      await waitUserIdAndDepartmentList();
+    }
+    const params = { userId: effectiveSkillUserId(), pageNo: 1, pageSize: 100 };
+    const stats = { personal: 0, reviewing: 0, organization: 0 };
+    let loaded = 0;
+    // 列表接口只返回分页总数，概览按未筛选的发布记录统计。
+    while (requestId === myReleaseStatsRequestId) {
+      const { records, total } = await fetchMyReleasePage(params);
+      if (requestId !== myReleaseStatsRequestId) {
+        return;
+      }
+      for (const row of records) {
+        const { cls } = myPublishStatusPill(row);
+        if (cls === 'st-personal') {
+          stats.personal += 1;
+        } else if (cls === 'st-reviewing-dev') {
+          stats.reviewing += 1;
+        } else if (cls === 'st-published') {
+          stats.organization += 1;
+        }
+      }
+      loaded += records.length;
+      if (loaded >= total) {
+        myReleaseStatusStats.value = stats;
+        return;
+      }
+      if (records.length === 0) {
+        throw new Error('发布状态统计加载失败');
+      }
+      params.pageNo += 1;
+    }
+  } catch {
+    if (requestId === myReleaseStatsRequestId) {
+      showToast('发布状态统计加载失败');
     }
   }
-  return stats;
-});
+}
+
+async function refreshMyReleases(pageNo = myReleasePage.pageIndex): Promise<void> {
+  if (innerTab.value !== 'releases') {
+    return;
+  }
+  await Promise.all([
+    showMyReleaseList.value ? loadMyPublishedSkills(pageNo) : undefined,
+    loadMyReleaseStatusStats(),
+  ]);
+}
 
 function myPublishReleaseOp(row: SkillListRecordDto): 'upgraded' | 'upgrade' | 'upgrading' {
   const st = `${row.status ?? ''}`;
@@ -2078,7 +2123,7 @@ async function executeDetailDeleteSkill(): Promise<void> {
       closeVersionPanel();
     }
     closeDetailPanel();
-    await loadMyPublishedSkills();
+    await refreshMyReleases();
     await startOverviewRemoteFetch();
   } catch (e) {
     showToast(e instanceof Error ? e.message : '删除失败');
@@ -2157,7 +2202,7 @@ async function executeDeleteMyReleaseSkill(): Promise<void> {
     if (panelId && panelId === String(row.id)) {
       closeVersionPanel();
     }
-    await loadMyPublishedSkills();
+    await refreshMyReleases();
     await startOverviewRemoteFetch();
   } catch (e) {
     showToast(e instanceof Error ? e.message : '删除失败');
@@ -2187,11 +2232,7 @@ watch(
       await startOverviewRemoteFetch();
     }
     if (tab === 'releases') {
-      await loadMyPublishedSkills();
-      const myReleaseEl = myReleaseTableWrapRef.value;
-      if (myReleaseEl) {
-        myReleaseEl.addEventListener('scroll', debounceMyReleaseScroll);
-      }
+      await refreshMyReleases();
     }
     if (tab === 'ops' && showLegacyOpsDashboard) {
       await nextTick();
@@ -2208,7 +2249,7 @@ watch(
       innerTab.value,
       route.query.releaseSkillId,
       route.query.releaseView,
-      myPublishedSkills.value.length,
+      myPublishedSkills.value,
     ] as const,
   async () => {
     if (innerTab.value !== 'releases') {
@@ -2218,7 +2259,7 @@ watch(
       return;
     }
     const sid = String(route.query.releaseSkillId ?? '').trim();
-    if (!sid) {
+    if (!sid || String(versionPanelSkill.value?.id ?? '') === sid) {
       return;
     }
     const rec = myPublishedSkills.value.find((r) => String(r.id) === sid);
@@ -2563,12 +2604,16 @@ type UploadSubmitPayload = SkillUploadPayload & {
 
 async function onUploadSubmit(payload: UploadSubmitPayload): Promise<void> {
   if (payload.scope === 'org') {
+    const alreadyInReleases = innerTab.value === 'releases';
     const orgText = payload.targetOrgName ? `，目标组织「${payload.targetOrgName}」` : '';
     showToast(
       `已提交组织级发布「${payload.name}」${payload.version ? ` v${payload.version}` : ''}${orgText}，请在任务清单中跟踪进度`,
       5200,
     );
     goOrgPublishTasks();
+    if (alreadyInReleases) {
+      await refreshMyReleases();
+    }
     return;
   }
   const versionText = payload.version ? ` v${payload.version}` : '';
@@ -2577,7 +2622,7 @@ async function onUploadSubmit(payload: UploadSubmitPayload): Promise<void> {
       ? `已上传「${payload.name}」${versionText}，原版本 v${payload.existingVersion} 已保留`
       : `已上传新 Skill「${payload.name}」${versionText}`;
   try {
-    await loadMyPublishedSkills();
+    await refreshMyReleases(1);
     await startOverviewRemoteFetch();
     showToast(message, 4000);
   } catch (e) {
@@ -3079,10 +3124,6 @@ function onApplyCoreHarness(): void {
   }, 2500);
 }
 
-type ReleaseFilterKey = 'all' | 'personal' | 'aiEvolution' | 'orgPublish' | 'coreApply';
-
-const releaseFilter = ref<ReleaseFilterKey>('all');
-
 const releaseFilters: { key: ReleaseFilterKey; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'personal', label: '个人级' },
@@ -3255,7 +3296,7 @@ async function confirmAiEvolutionDecision(): Promise<void> {
     );
     if (decision === 'approve') {
       // 审批通过后落成个人级 Skill，刷新我的发布列表
-      await loadMyPublishedSkills();
+      await refreshMyReleases(1);
     }
   } catch (e) {
     showToast(e instanceof Error ? e.message : failFallback);
@@ -3323,7 +3364,8 @@ function releaseSyncActionText(row: {
   return '同步至公司组织';
 }
 
-const onClickFilterRelease = async (key: any) => {
+const onClickFilterRelease = async (key: ReleaseFilterKey) => {
+  const previousFilter = releaseFilter.value;
   releaseFilter.value = key;
 
   if (key === 'aiEvolution') {
@@ -3333,14 +3375,12 @@ const onClickFilterRelease = async (key: any) => {
   if (key === 'orgPublish') {
     return;
   }
-  if (key === 'all' && 'status' in myReleaseFilterObj.value) {
-    delete myReleaseFilterObj.value.status;
-  } else if (key === 'personal') {
-    myReleaseFilterObj.value.status = '个人级';
+  if (key !== previousFilter) {
+    myPublishedSkills.value = [];
+    myReleasePage.total = 0;
+    myReleasePage.pageIndex = 1;
   }
-  myReleasePage.pageIndex = 1;
-  myReleaseFilterObj.value.pageNo = myReleasePage.pageIndex;
-  await loadMyPublishedSkills();
+  await loadMyPublishedSkills(1);
 };
 
 const opsImportedBundle = ref<OpsDashboardBundle | null>(null);
@@ -4753,21 +4793,21 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
               <div class="metric-card">
                 <div class="metric-label">个人级</div>
                 <div class="metric-value">
-                  {{ myReleaseStatusStats.personal.toLocaleString('zh-CN') }}
+                  {{ myReleaseStatusStats?.personal.toLocaleString('zh-CN') ?? '—' }}
                 </div>
                 <div class="metric-sub">无需审核，立即可用</div>
               </div>
               <div class="metric-card">
                 <div class="metric-label">组织审核中</div>
                 <div class="metric-value">
-                  {{ myReleaseStatusStats.reviewing.toLocaleString('zh-CN') }}
+                  {{ myReleaseStatusStats?.reviewing.toLocaleString('zh-CN') ?? '—' }}
                 </div>
                 <div class="metric-sub">等待目标组织管理员处理</div>
               </div>
               <div class="metric-card">
                 <div class="metric-label">组织级</div>
                 <div class="metric-value">
-                  {{ myReleaseStatusStats.organization.toLocaleString('zh-CN') }}
+                  {{ myReleaseStatusStats?.organization.toLocaleString('zh-CN') ?? '—' }}
                 </div>
                 <div class="metric-sub">已成为组织资产</div>
               </div>
@@ -4945,9 +4985,9 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
         </div>
 
         <div
-          v-if="releaseFilter !== 'orgPublish' && releaseFilter !== 'aiEvolution'"
+          v-if="showMyReleaseList"
           class="table-wrap my-table-wrap"
-          ref="myReleaseTableWrapRef"
+          :aria-busy="myReleaseLoading"
         >
           <table class="table my-table">
             <thead>
@@ -4958,7 +4998,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                 <th class="col-status">状态</th>
                 <th class="col-dl">下载量</th>
                 <th class="col-comment">修改意见</th>
-                <th class="col-ops">操作</th>
+                <th v-if="false" class="col-ops">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -4980,7 +5020,9 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                   <div class="cell-main cell-main-plain">{{ row.level }}</div>
                 </td>
                 <td>
-                  <div class="cell-main cell-main-plain">{{ row.currentVersion }}</div>
+                  <div class="cell-main cell-main-plain">
+                    {{ row.currentVersion ?? row.version }}
+                  </div>
                 </td>
                 <td>
                   <span class="st" :class="myPublishStatusPill(row).cls">{{
@@ -4988,7 +5030,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                   }}</span>
                 </td>
                 <td class="num">
-                  {{ (row.totalDownloads ?? 0).toLocaleString('zh-CN') }}
+                  {{ (row.totalDownloads ?? row.downloads ?? 0).toLocaleString('zh-CN') }}
                 </td>
                 <td class="col-ops-td" @click.stop>
                   <button
@@ -4999,7 +5041,7 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                     查看
                   </button>
                 </td>
-                <td class="col-ops-td" @click.stop>
+                <td v-if="false" class="col-ops-td" @click.stop>
                   <div class="ops my-release-ops">
                     <div class="my-rel-primary-wrap">
                       <span v-if="myPublishReleaseOp(row) === 'upgraded'" class="my-rel-upgraded"
@@ -5032,11 +5074,29 @@ async function onOpsExcelFileChange(ev: Event): Promise<void> {
                 </td>
               </tr>
               <tr v-if="myPublishedSkills.length === 0">
-                <td colspan="7" class="empty-row">暂无符合条件的数据</td>
+                <td colspan="6" class="empty-row">
+                  <template v-if="myReleaseLoading">加载中…</template>
+                  <template v-else-if="myReleaseLoadError">
+                    加载失败，请重新选择筛选项重试
+                  </template>
+                  <template v-else>暂无符合条件的数据</template>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
+        <HarnessCatalogPagination
+          v-if="showMyReleaseList"
+          class="my-release-pagination"
+          label="我的发布分页"
+          :page="myReleasePage.pageIndex"
+          :page-size="myReleasePage.pageSize"
+          :page-sizes="myReleasePageSizes"
+          :total="myReleasePage.total"
+          :loading="myReleaseLoading"
+          @page-change="loadMyPublishedSkills"
+          @page-size-change="loadMyPublishedSkills(1, $event)"
+        />
       </div>
     </div>
 

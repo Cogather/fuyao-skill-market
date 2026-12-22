@@ -164,6 +164,11 @@ export type MySkillsParams = {
   status?: string;
 };
 
+export type MySkillListRecordDto = SkillListRecordDto & {
+  currentVersion?: string;
+  totalDownloads?: number;
+};
+
 /**
  * `POST /api/skills/upload/parse`：仅解析压缩包内 SKILL.md，不写入市场。
  * 字段以后端实际响应为准；`nameExists` 表示与已有市场 Skill 重名。
