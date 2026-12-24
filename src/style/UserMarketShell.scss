@@ -5158,8 +5158,8 @@
 
 @media (max-width: 1180px) {
   /* 已删除写死的 padding-top: 104px（旧版双行 topbar 的过时预留，topbar 实际高度恒 56px）。
-      宽屏此处本就是 padding-top: 0，内容靠面板自身 padding 穿过 fixed topbar；
-      写死 104px 导致窄屏（含门户内嵌 ~1440 窗口）tab 栏与内容间凭空多出 ~40px 空白。 */
+     宽屏此处本就是 padding-top: 0，内容靠面板自身 padding 穿过 fixed topbar；
+     写死 104px 导致窄屏（含门户内嵌 ~1440 窗口）tab 栏与内容间凭空多出 ~40px 空白。 */
 
   .skill-market-shell.is-overview-tab {
     --market-rail-width: 220px;
