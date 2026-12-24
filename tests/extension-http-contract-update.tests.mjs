@@ -65,6 +65,7 @@ try {
     scene,
     extensionName: 'demo-test',
     description: '说明',
+    releaseNote: '本次版本变更说明',
     channel: 'beta',
     organization: { id: 'org1', name: '组织', deptId: '', deptName: '' },
   };
@@ -72,6 +73,7 @@ try {
   const save = calls.pop();
   assert.equal(save.url, '/extensions');
   assert.equal(save.data.inheritBypass, false);
+  assert.equal(save.data.releaseNote, '本次版本变更说明');
   assert.equal(save.data.layout, undefined);
   assert.equal(save.data.layoutMode, undefined);
   assert.equal(save.params.operatorName, '测试用户');
@@ -89,9 +91,11 @@ try {
       'existing names must be submitted unchanged',
     );
   }
-  await assert.rejects(
-    publishHttpExtension({ ...input, extensionName: 'new-package' }),
-    /名称需以/,
+  await publishHttpExtension({ ...input, extensionName: 'new-package' });
+  assert.equal(
+    calls.pop().data.extensionName,
+    'new-package',
+    'a valid name without the product prefix is only warned about, not blocked',
   );
   await assert.rejects(publishHttpExtension({ ...input, extensionName: '新的名称' }), /仅允许小写/);
   request.harnessApi = async () => ({ code: 1, message: '发布被拒绝', data: null });
@@ -100,6 +104,12 @@ try {
     '/src/services/skillMarket/legacyExtensionPublishHttp.ts',
   );
   await assert.rejects(publishLegacyExtension(input), /发布被拒绝/);
+  request.harnessApi = async (config) => {
+    calls.push(config);
+    return { code: 0, data: null };
+  };
+  await publishLegacyExtension({ ...input, extensionName: 'legacy-new-package' });
+  assert.equal(calls.pop().data.extensionName, 'legacy-new-package');
   console.log('PASS POST detail assembly fields and save inheritBypass contract');
 } finally {
   await server.close();

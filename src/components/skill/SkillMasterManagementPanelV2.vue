@@ -828,10 +828,6 @@ function ensureProductSkillNamePrefix(): boolean {
     return true;
   }
   const name = editor.name.trim();
-  if (!name.startsWith(prefix)) {
-    editor.error = '产品级 Skill 名称需以产品名称的小写形式“' + prefix + '”开头';
-    return false;
-  }
   if (name.length === prefix.length) {
     editor.error = '请在“' + prefix + '”后补充 Skill 名称';
     return false;
@@ -2304,8 +2300,7 @@ onMounted(() => {
               </td>
               <td>
                 <div class="name-cell">
-                  <i>{{ record.name.slice(0, 1) }}</i
-                  ><span
+                  <i>{{ record.name.slice(0, 1) }}</i><span
                     ><strong :title="record.name">{{ record.name }}</strong>
                     <em
                       v-if="record.skillSource === 'imported'"
@@ -2536,11 +2531,15 @@ onMounted(() => {
                   v-if="editor.mode === 'edit' && editor.skillSource === 'imported'"
                   class="field-hint"
                   >从 Skill 广场引入的 Skill 名称不可修改</small
-                ><small v-else-if="requiredSkillNamePrefix" class="field-hint"
-                  >需以产品名称的小写形式“{{
+                ><small
+                  v-else-if="requiredSkillNamePrefix"
+                  class="field-hint catalog-prefix-warning"
+                  >建议以产品名称的小写形式“{{
                     requiredSkillNamePrefix
                   }}”开头，仅使用小写字母、数字和连字符。</small
-                ><small v-else-if="suggestedSkillNamePrefix" class="field-hint"
+                ><small
+                  v-else-if="suggestedSkillNamePrefix"
+                  class="field-hint catalog-prefix-warning"
                   >建议使用“{{
                     suggestedSkillNamePrefix
                   }}”作为名称前缀，仅使用小写字母、数字和连字符。</small

@@ -12,7 +12,7 @@
   --social-bg: rgba(255, 255, 255, 0.66);
   --shadow: 0 16px 48px rgba(22, 34, 51, 0.08);
 
-/* Rolex colors */
+  /* Rolex colors */
   --rolex-hover-bg: #e9edfa;
   --theme-color: #1890ff;
 
@@ -92,6 +92,11 @@
 /* Global feedback must stay above dialogs teleported directly to <body>. */
 [data-app-toast] {
   z-index: 20000 !important;
+}
+
+/* 产品名前缀仅作建议，不作为提交错误。 */
+.catalog-prefix-warning {
+  color: #b06a18 !important;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -271,7 +271,7 @@ test.describe('Agent / Skill \u8d44\u4ea7 Mock \u4e1a\u52a1', () => {
       await expect(card.getByText('已发布', { exact: true })).toBeVisible();
       await card.click();
 
-      const sourceRepository = page.locator('.asset-detail__source-repository a');
+      const sourceRepository = page.locator('.asset-detail__source-repository');
       await expect(sourceRepository).toBeVisible();
       await expect(sourceRepository).toHaveAttribute(
         'href',
@@ -344,7 +344,7 @@ test.describe('Agent / Skill \u8d44\u4ea7 Mock \u4e1a\u52a1', () => {
       createDialog.getByPlaceholder('\u8bf7\u8f93\u5165 Command \u540d\u79f0'),
     ).toHaveValue('harness-pipeline-');
     await expect(createDialog.locator('.capability-name-prefix-hint')).toHaveText(
-      '需以产品名称“harness-pipeline-”开头，仅使用小写字母、数字和连字符。',
+      '建议以产品名称“harness-pipeline-”开头，仅使用小写字母、数字和连字符。',
     );
     await selectHarnessOption(scope.getByLabel('产品', { exact: true }), {
       label: 'DevOps 自动化工具箱',

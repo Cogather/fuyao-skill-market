@@ -29,7 +29,7 @@ function limitSuggestedProductPrefixBase(value: string, originalProductName: str
 }
 
 /**
- * 产品原名只有在无需清洗且能给连字符和名称后缀留出空间时，才参与清单名称前缀约束。
+ * 产品原名只有在无需清洗且能给连字符和名称后缀留出空间时，才参与清单名称前缀建议。
  */
 export function getProductCatalogItemNamePrefix(
   level: string,

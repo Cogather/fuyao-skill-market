@@ -21,6 +21,7 @@ import {
   type ExtensionScope,
   type PublishableOrganization,
 } from '../../services/skillMarket/legacyExtensionPublishHttp';
+import { generateHttpExtensionReleaseNote } from '../../services/skillMarket/extensionPublishHttp';
 import {
   MOCK_EXTENSION_PRODUCTS,
   getSharedMockExtensionScenes,
@@ -729,11 +730,15 @@ const requiredExtensionNamePrefix = computed(() => {
 const publishForm = reactive({
   name: '',
   description: '',
+  releaseNote: '',
   channel: 'beta' as ExtensionPublishChannel,
   organizationId: organizations.value[0]?.id ?? '',
 });
 const publishError = ref('');
 const publishSubmitting = ref(false);
+const releaseNoteGenerating = ref(false);
+const releaseNoteError = ref('');
+let releaseNoteRequestSequence = 0;
 const historyLoading = ref(false);
 const historyError = ref('');
 const retryingReleaseId = ref('');
@@ -772,6 +777,10 @@ async function openPublishModal(scene: ExtensionScene): Promise<void> {
       ? requiredPrefix
       : latest?.extensionName || scene.extension.name || '';
   publishForm.description = scene.extension.description;
+  releaseNoteRequestSequence += 1;
+  releaseNoteGenerating.value = false;
+  releaseNoteError.value = '';
+  publishForm.releaseNote = '';
   publishForm.channel = 'beta';
   activeModal.value = 'publish';
   if (transportIsHttp) {
@@ -808,11 +817,36 @@ async function openHistoryModal(scene: ExtensionScene): Promise<void> {
   }
 }
 
+async function generateReleaseNote(): Promise<void> {
+  if (!transportIsHttp || releaseNoteGenerating.value || publishSubmitting.value) return;
+  const extensionName = publishForm.name.trim();
+  if (!props.userId.trim() || !extensionName) {
+    releaseNoteError.value = '缺少用户工号或 Extension 名称，无法生成发布说明';
+    return;
+  }
+  const sequence = ++releaseNoteRequestSequence;
+  releaseNoteGenerating.value = true;
+  releaseNoteError.value = '';
+  try {
+    const releaseNote = await generateHttpExtensionReleaseNote(props.userId.trim(), extensionName);
+    if (sequence === releaseNoteRequestSequence) publishForm.releaseNote = releaseNote;
+  } catch (error) {
+    if (sequence === releaseNoteRequestSequence) {
+      releaseNoteError.value = errorMessage(error, '发布说明生成失败');
+    }
+  } finally {
+    if (sequence === releaseNoteRequestSequence) releaseNoteGenerating.value = false;
+  }
+}
+
 function closeModal(): void {
   if (publishSubmitting.value || retryingReleaseId.value) return;
   activeModal.value = null;
   publishError.value = '';
   historyError.value = '';
+  releaseNoteRequestSequence += 1;
+  releaseNoteGenerating.value = false;
+  releaseNoteError.value = '';
 }
 
 async function confirmPublish(): Promise<void> {
@@ -826,11 +860,6 @@ async function confirmPublish(): Promise<void> {
   }
   if (!isCatalogItemNameValid(name)) {
     publishError.value = 'Extension 名称仅允许小写字母、数字、连字符，最长 64 字符';
-    return;
-  }
-  const requiredPrefix = requiredExtensionNamePrefix.value;
-  if (requiredPrefix && !name.startsWith(requiredPrefix)) {
-    publishError.value = `Extension 名称需以产品名称的小写形式“${requiredPrefix}”开头`;
     return;
   }
   if (!description) {
@@ -860,6 +889,7 @@ async function confirmPublish(): Promise<void> {
         scene,
         extensionName: name,
         description,
+        releaseNote: publishForm.releaseNote,
         channel: publishForm.channel,
         organization,
       });
@@ -881,6 +911,7 @@ async function confirmPublish(): Promise<void> {
     version: publishVersion.value,
     extensionName: name,
     description,
+    releaseNote: publishForm.releaseNote,
     channel: publishForm.channel === 'product' ? 'Product' : 'Beta',
     operator: { no: 'A0123', name: '当前用户' },
     publishedAt: formatNow(),
@@ -1009,6 +1040,7 @@ onMounted(() => {
   void applyFilters();
 });
 onBeforeUnmount(() => {
+  releaseNoteRequestSequence += 1;
   if (toastTimer) window.clearTimeout(toastTimer);
 });
 </script>
@@ -1386,8 +1418,8 @@ onBeforeUnmount(() => {
               :readonly="publishNameLocked"
               :disabled="publishSubmitting"
             />
-            <small v-if="requiredExtensionNamePrefix" class="field-hint">
-              需以产品名称的小写形式“{{ requiredExtensionNamePrefix }}”开头
+            <small v-if="requiredExtensionNamePrefix" class="field-hint catalog-prefix-warning">
+              建议以产品名称的小写形式“{{ requiredExtensionNamePrefix }}”开头
             </small>
             <small v-if="publishNameLocked" class="field-hint">
               非首次发布，名称沿用历史版本。
@@ -1402,6 +1434,30 @@ onBeforeUnmount(() => {
               :disabled="publishSubmitting"
             />
           </label>
+          <div class="modal-field release-note-field">
+            <div class="release-note-field__heading">
+              <span>发布说明</span>
+              <button
+                v-if="transportIsHttp"
+                type="button"
+                class="extension-button extension-button--ghost extension-button--small"
+                :disabled="releaseNoteGenerating || publishSubmitting"
+                @click="generateReleaseNote"
+              >
+                {{ releaseNoteGenerating ? '生成中…' : '一键填充' }}
+              </button>
+            </div>
+            <textarea
+              v-model="publishForm.releaseNote"
+              rows="4"
+              placeholder="请输入或一键填充版本变更说明"
+              aria-label="发布说明"
+              :disabled="publishSubmitting"
+            />
+            <small v-if="releaseNoteError" class="release-note-error" role="alert">
+              {{ releaseNoteError }}
+            </small>
+          </div>
           <label class="modal-field">
             <span>发布通道 <em>*</em></span>
             <select v-model="publishForm.channel" :disabled="publishSubmitting">
@@ -1518,6 +1574,10 @@ onBeforeUnmount(() => {
                 </header>
                 <div class="timeline-card__body">
                   <p>{{ release.description }}</p>
+                  <div v-if="release.releaseNote" class="history-release-note">
+                    <strong>发布说明</strong>
+                    <p>{{ release.releaseNote }}</p>
+                  </div>
                   <div
                     v-if="release.status === '失败' && release.failReason"
                     class="failure-reason"
@@ -2672,6 +2732,18 @@ onBeforeUnmount(() => {
   overflow: auto;
 }
 
+.release-note-field__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.release-note-error {
+  color: #b42318;
+  font-size: 12px;
+}
+
 .modal-field {
   display: grid;
   gap: 6px;
@@ -2945,6 +3017,28 @@ onBeforeUnmount(() => {
   color: #667085;
   font-size: 10px;
   line-height: 1.55;
+}
+
+.history-release-note {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8faff;
+}
+
+.history-release-note strong {
+  color: #475467;
+  font-size: 10px;
+}
+
+.history-release-note p {
+  margin: 4px 0 0;
+  color: #667085;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .failure-reason {

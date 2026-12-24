@@ -514,6 +514,7 @@ export const harnessWorkflowService = {
     body: {
       extensionName?: string;
       description?: string;
+      releaseNote?: string;
       firstScene: string;
       secondScene: string;
       targetOrgCode: string;

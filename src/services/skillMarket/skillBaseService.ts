@@ -1039,6 +1039,16 @@ export const skillBaseService = {
       params,
     });
   },
+  // 基于上一成功版本的组件差异生成发布说明
+  generateExtensionReleaseNote: (params: {
+    userId: string;
+    extensionName: string;
+  }): Promise<unknown> =>
+    httpRequest.harnessApi({
+      url: '/extensions/release-note/generate',
+      method: 'GET',
+      params,
+    }),
   // 查询发布历史清单
   queryPublishedHistoryList: (body: any): any => {
     return httpRequest.harnessApi<any>({

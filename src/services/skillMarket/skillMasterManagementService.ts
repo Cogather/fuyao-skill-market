@@ -12,6 +12,8 @@ export interface SkillMasterVersion {
   mrId?: string;
   repoUrl?: string;
   reportUrl?: string;
+  mrTitle?: string;
+  mrDescription?: string;
   tagName?: string | null;
 }
 
@@ -168,6 +170,8 @@ export function normalizeSkillMasterVersions(value: unknown): SkillMasterVersion
         mrId: normalize(record.mrId),
         repoUrl: normalize(record.repoUrl),
         reportUrl: normalize(record.reportUrl),
+        mrTitle: normalize(record.mrTitle),
+        mrDescription: normalize(record.mrDescription),
         tagName: record.tagName == null ? null : normalize(record.tagName),
       };
     })
@@ -285,9 +289,6 @@ function validatePayload(payload: SkillMasterPayload, requiredProductPrefix: str
   if (!payload.description) throw new Error('请输入 Skill 说明');
   if (!payload.owner) throw new Error('请输入责任 Owner');
   if (payload.level === '产品级' && requiredProductPrefix) {
-    if (!payload.name.startsWith(requiredProductPrefix)) {
-      throw new Error('产品级 Skill 名称需以产品名称的小写形式“' + requiredProductPrefix + '”开头');
-    }
     if (payload.name.length === requiredProductPrefix.length) {
       throw new Error('请在“' + requiredProductPrefix + '”后补充 Skill 名称');
     }

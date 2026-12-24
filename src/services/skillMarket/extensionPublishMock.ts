@@ -30,6 +30,7 @@ export type ExtensionRelease = {
   version: string;
   extensionName: string;
   description: string;
+  releaseNote?: string;
   channel: 'Beta' | 'Product';
   operator: { no: string; name: string };
   publishedAt: string;

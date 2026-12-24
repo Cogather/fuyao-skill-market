@@ -19,12 +19,18 @@ const versions = [
     uploadedAt: '2026-09-02 12:00:00',
     uploadedBy: 'u007',
     reportUrl: 'https://git.example.com/udm/source?version=1.0.0',
+    mrTitle: '首版 MR 标题',
+    mrDescription: '首版 MR 描述',
+    releaseNote: '首版发布说明',
   },
   {
     version: '2.0.0',
     uploadedAt: null,
     uploadedBy: 'u002',
     reportUrl: 'https://git.example.com/udm/source?version=2.0.0',
+    mrTitle: '第二版 MR 标题',
+    mrDescription: '第二版 MR 描述',
+    releaseNote: '第二版发布说明',
   },
 ];
 
