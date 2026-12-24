@@ -4465,7 +4465,10 @@
   min-height: 100vh;
   box-sizing: border-box;
   margin: 0;
-  padding: var(--market-topbar-height) 0 0 0;
+  /* 不再写 padding: var(--market-topbar-height) 0 0 0：该变量基础定义已注释（topbar 实际由
+     .tabs-panel 自身 padding 穿过 fixed topbar 占位），唯一残余定义在 ≤760px 媒体查询（128px
+     过时值）。门户内嵌窗口 <1000px 时 iframe 实际宽度 ≤740px 命中该断点，128px 额外
+     padding-top 叠加出大片空白。宽屏下变量未定义、此 padding 本就不生效，删除无副作用。 */
   background: #f6f8fb;
   color: #0f172a;
   font-family:
@@ -5160,9 +5163,9 @@
 }
 
 @media (max-width: 1180px) {
-  .skill-market-shell {
-    padding-top: 104px;
-  }
+  /* 已删除写死的 padding-top: 104px（旧版双行 topbar 的过时预留，topbar 实际高度恒 56px）。
+     宽屏此处本就是 padding-top: 0，内容靠面板自身 padding 穿过 fixed topbar；
+     写死 104px 导致窄屏（含门户内嵌 ~1440 窗口）tab 栏与内容间凭空多出 ~40px 空白。 */
 
   .skill-market-shell.is-overview-tab {
     --market-rail-width: 220px;
@@ -5909,8 +5912,12 @@
 }
 
 @media (max-width: 1180px) {
-  .skill-market-shell {
-    --market-topbar-height: 104px;
+  /* 不再定义 --market-topbar-height: 104px（过时值，topbar 实际高度恒为 56px）。
+     该变量历史上仅在本媒体查询内定义，导致窄屏额外激活一批依赖它的规则
+     （shell padding-top 104px 双重留白、::after 424px 渐变光带等），
+     而宽屏变量未定义、页面表现正常。删除定义使窄屏与宽屏行为完全一致。 */
+  .skill-market-shell::after {
+    display: none;
   }
 
   // .market-topbar {
@@ -8982,6 +8989,14 @@ span {
   padding: 72px 60px 0 48px !important;
 }
 
+/* 热榜页原生卡片改为透明 embed iframe 后，上方规则给面板叠的浅色渐变不再被内容遮挡，
+   与 iframe 高度之外露出的壳层渐变直接拼接，产生容器背景色差；
+   嵌入态取消热榜面板自身背景，整页统一透出壳层渐变。 */
+.skill-market-shell.is-hot-tab .panel.tab-panel.hot-panel,
+.skill-market-shell.is-hot-tab .tabs-panel.hot-panel {
+  background: transparent;
+}
+
 .hot-hero-simple,
 .all-header,
 .my-release-panel .mine-section-title,
@@ -9109,6 +9124,14 @@ span {
 .skill-market-shell.is-overview-tab {
   min-width: 0;
   overflow-x: hidden;
+}
+
+/* 全部技能 embed iframe 高度兜底：height:100% 解析失败时（iframe 默认仅 150px 高），
+   强制至少占满一屏可用高度，避免嵌入页被挤压成小卡片。
+   偏移量取 panel 的固定 padding-top（.overview-panel 72px），与可用空间精确一致：
+   偏大（如历史值 180px）会在 height:100% 失效的环境（门户嵌入）留下恒定空白。 */
+.skill-market-shell.is-overview-tab .tabs-panel.overview-panel > iframe {
+  min-height: calc(100vh - 72px);
 }
 
 .skill-market-shell.is-overview-tab .panel.tab-panel.overview-panel {
