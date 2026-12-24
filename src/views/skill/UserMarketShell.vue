@@ -1559,6 +1559,14 @@ function openUpload(): void {
 function goTab(tab: UserInnerTab, replace = false): void {
   innerTab.value = tab;
   closeDetailPanel();
+  // 切换 tab 时清空全部技能 iframe 的 q 搜索参数，避免旧搜索词残留到下次进入
+  if (tab !== 'overview') {
+    if (overviewSearchDebounceTimer) {
+      clearTimeout(overviewSearchDebounceTimer);
+      overviewSearchDebounceTimer = null;
+    }
+    overviewSearchQuery.value = '';
+  }
   const target = {
     name: 'skill-square',
     query: {
