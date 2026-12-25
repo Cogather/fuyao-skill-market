@@ -255,15 +255,6 @@ function formatSize(size: number): string {
         >
           CodeAgent（标准）
         </button>
-        <button
-          type="button"
-          :class="{ 'is-active is-testagent': selectedTarget === 'testagent' }"
-          :aria-pressed="selectedTarget === 'testagent'"
-          :disabled="targetDisabled"
-          @click="selectTarget('testagent')"
-        >
-          TestAgent
-        </button>
       </div>
       <span>{{ targetDescription }}</span>
     </div>

@@ -14,10 +14,7 @@ import {
 } from './extensionBypassService';
 import { getProductPlanning, querySkillPlanningSceneOptionGroups } from './skillPlanningService';
 import type { SkillPlanningOptionGroup } from './skillPlanningShared';
-import {
-  getProductCatalogItemNamePrefix,
-  isCatalogItemNameValid,
-} from '../../utils/catalogItemName';
+import { isCatalogItemNameValid } from '../../utils/catalogItemName';
 
 export type ExtensionScope = {
   dimType: '产品级' | '部门级';
@@ -49,6 +46,7 @@ export type PublishExtensionInput = {
   scene: ExtensionScene;
   extensionName: string;
   description: string;
+  releaseNote?: string;
   channel: ExtensionPublishChannel;
   organization: PublishableOrganization;
   inheritBypass?: boolean;
@@ -194,6 +192,7 @@ function mapHistoryRelease(value: unknown): HttpExtensionRelease {
     ),
     extensionName: readText(record, ['extensionName', 'name']),
     description: readText(record, ['description', 'extensionDescription']),
+    releaseNote: readText(record, ['releaseNote']),
     channel: normalizeReleaseChannel(record.releaseType ?? record.channel),
     operator: {
       no: readText(record, ['operatorId', 'operatorNo', 'userId', 'creatorId', 'createdBy']),
@@ -615,6 +614,20 @@ export async function queryHttpExtensionDetail(
   return detail;
 }
 
+export async function generateHttpExtensionReleaseNote(
+  userId: string,
+  extensionName: string,
+): Promise<string> {
+  const response = await skillBaseService.generateExtensionReleaseNote({
+    userId: requiredText(userId, '尚未获取当前用户工号'),
+    extensionName: requiredText(extensionName, 'Extension 缺少名称'),
+  });
+  assertHttpSuccess(response, '发布说明生成失败');
+  const data = asRecord(unwrapResponseData(response));
+  if (typeof data.releaseNote !== 'string') throw new Error('发布说明响应格式不正确');
+  return data.releaseNote;
+}
+
 export async function queryHttpExtensionHistory(
   scope: ExtensionScope,
   scene: ExtensionScene,
@@ -664,13 +677,6 @@ export async function publishHttpExtension(input: PublishExtensionInput): Promis
     if (!isCatalogItemNameValid(extensionName)) {
       throw new Error('Extension 名称仅允许小写字母、数字、连字符，最长 64 字符');
     }
-    const requiredPrefix = getProductCatalogItemNamePrefix(
-      input.scope.dimType,
-      input.scope.dimName,
-    );
-    if (requiredPrefix && !extensionName.startsWith(requiredPrefix)) {
-      throw new Error(`Extension 名称需以产品名称的小写形式“${requiredPrefix}”开头`);
-    }
   }
   const params = {
     userId: requiredText(input.userId, '尚未获取当前用户工号'),
@@ -682,6 +688,7 @@ export async function publishHttpExtension(input: PublishExtensionInput): Promis
   const body = {
     extensionName,
     description: requiredText(input.description, '请输入 Extension 描述'),
+    ...(input.releaseNote !== undefined ? { releaseNote: input.releaseNote.trim() } : {}),
     releaseType: input.channel,
     inheritBypass: input.inheritBypass ?? true,
     firstScene: input.scene.primary,

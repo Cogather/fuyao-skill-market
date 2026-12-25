@@ -223,6 +223,8 @@ function atomicAsset(
         version: item.version,
         uploadedAt: item.uploadedAt || null,
         reportUrl: item.reportUrl,
+        mrTitle: item.mrTitle,
+        mrDescription: item.mrDescription,
         ...(published ? { status: '已发布' } : {}),
       };
     })
@@ -233,6 +235,8 @@ function atomicAsset(
         version: currentVersion,
         uploadedAt: record.updatedAt || null,
         reportUrl: mockSourceRepositoryUrl(type, record.id, currentVersion),
+        mrTitle: undefined,
+        mrDescription: undefined,
       },
     ];
   }
@@ -397,6 +401,7 @@ function extensionAsset(scene: ExtensionScene, product: HarnessAssetProduct): Ha
     return {
       version,
       uploadedAt: release?.publishedAt ?? null,
+      releaseNote: release?.releaseNote ?? null,
       reportUrl:
         release?.reportUrl?.trim() || mockSourceRepositoryUrl('Extension', scene.id, version),
       ...(release
@@ -1228,6 +1233,7 @@ function createHarnessAssetApi(transport: AssetTransport): HarnessAssetApi {
         version: nextExtensionVersion(scene),
         extensionName: publishName,
         description: asset.description,
+        releaseNote: input.releaseNote,
         channel: input.channel === 'beta' ? 'Beta' : 'Product',
         operator: { no: scope.userId, name: scope.userName || '当前用户' },
         publishedAt,
@@ -1251,6 +1257,7 @@ function createHarnessAssetApi(transport: AssetTransport): HarnessAssetApi {
           scene,
           extensionName: publishName,
           description: asset.description,
+          releaseNote: input.releaseNote,
           channel: input.channel ?? 'product',
           organization: toPublishableOrganization(organization),
         });

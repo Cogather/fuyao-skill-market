@@ -436,7 +436,7 @@ test.describe('Agent / Skill 资产 HTTP 统一列表', () => {
     await expect(page.locator('.asset-detail__description')).toHaveText('组件详情返回的描述');
     await expect(page.locator('.asset-detail__people')).toContainText('张三（u001）');
     await expect(page.locator('.asset-detail__people')).toContainText('李四（u002）');
-    const sourceRepository = page.locator('.asset-detail__source-repository a');
+    const sourceRepository = page.locator('.asset-detail__source-repository');
     await expect(sourceRepository).toHaveText(
       'https://git.example.com/skill/source?version=1.10.0',
     );
@@ -561,7 +561,7 @@ test.describe('Agent / Skill 资产 HTTP 统一列表', () => {
     await expect(page.getByRole('tab', { name: '版本记录', exact: true })).toHaveCount(0);
     await expect(page.locator('.asset-version-history')).toHaveCount(0);
     await expect(page.locator('.asset-detail__badges')).not.toContainText('自动生成');
-    const extensionSourceRepository = page.locator('.asset-detail__source-repository a');
+    const extensionSourceRepository = page.locator('.asset-detail__source-repository');
     await expect(extensionSourceRepository).toHaveAttribute(
       'href',
       'https://git.example.com/extension/source?version=0.1',

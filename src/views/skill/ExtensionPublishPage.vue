@@ -4,11 +4,15 @@ import ExtensionPackagingPanel from '../../components/skill/ExtensionPackagingPa
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 import ExtensionReleaseAssemblyPanel from '../../components/skill/ExtensionReleaseAssemblyPanel.vue';
-import type { ExtensionAssemblyDetail, StructureComponent } from '../../services/skillMarket/extensionAssemblyHttp';
+import type {
+  ExtensionAssemblyDetail,
+  StructureComponent,
+} from '../../services/skillMarket/extensionAssemblyHttp';
 import type { ExtensionHttpAssemblyContext } from '../../composables/useExtensionHttpAssembly';
 import MarketDeptCascader from '../../components/skill/MarketDeptCascader.vue';
 import { getDepartmentNodeCode } from '../../services/skillMarket/marketDeptTreeFromApi';
 import {
+  generateHttpExtensionReleaseNote,
   publishHttpExtension,
   queryHttpExtensionBindings,
   queryHttpExtensionHistory,
@@ -862,6 +866,7 @@ const historySceneName = computed(() => {
 const publishForm = reactive({
   name: '',
   description: '',
+  releaseNote: '',
   channel: 'beta' as ExtensionPublishChannel,
   organizationId: organizations.value[0]?.id ?? '',
   inheritBypass: true,
@@ -980,6 +985,9 @@ const requiredExtensionNamePrefix = computed(() =>
 const publishNameLocked = computed(() => Boolean(modalScene.value?.releases.length));
 const publishError = ref('');
 const publishSubmitting = ref(false);
+const releaseNoteGenerating = ref(false);
+const releaseNoteError = ref('');
+let releaseNoteRequestSequence = 0;
 const packagingMutationScope = ref('');
 const packagingScene = computed(() =>
   props.releaseContext ? modalScene.value : currentScene.value,
@@ -1105,6 +1113,10 @@ async function openPublishModal(scene: ExtensionScene): Promise<void> {
       scene.extension.name || latest?.extensionName || requiredExtensionNamePrefix.value;
   }
   publishForm.description = scene.extension.description || latest?.description || '';
+  releaseNoteRequestSequence += 1;
+  releaseNoteGenerating.value = false;
+  releaseNoteError.value = '';
+  publishForm.releaseNote = '';
   publishForm.channel = 'beta';
   publishForm.inheritBypass = true;
   activeModal.value = 'publish';
@@ -1182,6 +1194,32 @@ function closeModal(): void {
   activeModal.value = null;
   publishError.value = '';
   historyError.value = '';
+  releaseNoteRequestSequence += 1;
+  releaseNoteGenerating.value = false;
+  releaseNoteError.value = '';
+}
+
+async function generateReleaseNote(): Promise<void> {
+  if (!transportIsHttp || releaseNoteGenerating.value || publishSubmitting.value) return;
+  const extensionName = publishExtension.value.name.trim();
+  if (!props.userId.trim() || !extensionName) {
+    releaseNoteError.value = '缺少用户工号或 Extension 名称，无法生成发布说明';
+    return;
+  }
+  const sequence = ++releaseNoteRequestSequence;
+  releaseNoteGenerating.value = true;
+  releaseNoteError.value = '';
+  try {
+    const releaseNote = await generateHttpExtensionReleaseNote(props.userId.trim(), extensionName);
+    if (sequence !== releaseNoteRequestSequence) return;
+    publishForm.releaseNote = releaseNote;
+  } catch (error) {
+    if (sequence === releaseNoteRequestSequence) {
+      releaseNoteError.value = errorMessage(error, '发布说明生成失败');
+    }
+  } finally {
+    if (sequence === releaseNoteRequestSequence) releaseNoteGenerating.value = false;
+  }
 }
 
 async function confirmPublish(): Promise<void> {
@@ -1208,11 +1246,6 @@ async function confirmPublish(): Promise<void> {
   if (!props.releaseContext && name !== scene.extension.name.trim()) {
     if (!isCatalogItemNameValid(name)) {
       publishError.value = 'Extension 名称仅允许小写字母、数字、连字符，最长 64 字符';
-      return;
-    }
-    const requiredPrefix = requiredExtensionNamePrefix.value;
-    if (requiredPrefix && !name.startsWith(requiredPrefix)) {
-      publishError.value = `Extension 名称需以产品名称的小写形式“${requiredPrefix}”开头`;
       return;
     }
   }
@@ -1244,14 +1277,15 @@ async function confirmPublish(): Promise<void> {
   publishSubmitting.value = true;
   publishError.value = '';
   try {
-    const assemblyResult = props.releaseContext && !transportIsHttp
-      ? await submitExtensionAssemblyMock({
-          extensionName: name,
-          target: assemblyState.value.target,
-          inheritanceSourceId: assemblyState.value.inheritanceSourceId,
-          uploadedFiles: inheritBypass ? (assemblyState.value.uploadedPackage?.files ?? []) : [],
-        })
-      : null;
+    const assemblyResult =
+      props.releaseContext && !transportIsHttp
+        ? await submitExtensionAssemblyMock({
+            extensionName: name,
+            target: assemblyState.value.target,
+            inheritanceSourceId: assemblyState.value.inheritanceSourceId,
+            uploadedFiles: inheritBypass ? (assemblyState.value.uploadedPackage?.files ?? []) : [],
+          })
+        : null;
 
     if (transportIsHttp && appliedHttpScope.value) {
       await publishHttpExtension({
@@ -1261,6 +1295,7 @@ async function confirmPublish(): Promise<void> {
         scene,
         extensionName: name,
         description,
+        releaseNote: publishForm.releaseNote,
         channel: publishForm.channel,
         inheritBypass,
         organization,
@@ -1268,7 +1303,11 @@ async function confirmPublish(): Promise<void> {
       if (!inheritBypass) {
         scene.hasBypass = false;
         scene.bypassEntries = [];
-        assemblyState.value = { ...assemblyState.value, inheritBypass: true, uploadedPackage: null };
+        assemblyState.value = {
+          ...assemblyState.value,
+          inheritBypass: true,
+          uploadedPackage: null,
+        };
       }
       const sceneId = scene.id;
       if (!props.releaseContext) await refreshHttpScenes(sceneId, false);
@@ -1293,6 +1332,7 @@ async function confirmPublish(): Promise<void> {
       version: publishVersion.value,
       extensionName: name,
       description,
+      releaseNote: publishForm.releaseNote,
       channel: publishForm.channel === 'product' ? 'Product' : 'Beta',
       operator: { no: 'A0123', name: '当前用户' },
       publishedAt: formatNow(),
@@ -1466,6 +1506,7 @@ onBeforeUnmount(() => {
   organizationLoadSequence += 1;
   assemblyLoadSequence += 1;
   historyLoadSequence += 1;
+  releaseNoteRequestSequence += 1;
   if (toastTimer) window.clearTimeout(toastTimer);
 });
 </script>
@@ -1731,11 +1772,7 @@ onBeforeUnmount(() => {
                 @mutation-state="updatePackagingMutationState"
                 @updated="updatePackagingMetadata"
               />
-              <p
-                v-if="packagingRefreshWarning"
-                class="packaging-refresh-warning"
-                role="status"
-              >
+              <p v-if="packagingRefreshWarning" class="packaging-refresh-warning" role="status">
                 {{ packagingRefreshWarning }}
               </p>
               <section
@@ -1934,404 +1971,437 @@ onBeforeUnmount(() => {
           :aria-labelledby="releaseContext ? undefined : 'publish-modal-title'"
           :aria-label="releaseContext ? `发布 Extension · ${modalScene.name}` : undefined"
         >
-        <header class="modal-header">
-          <h3 id="publish-modal-title">
-            {{ releaseContext ? 'Extension 发布信息' : `发布 Extension · ${modalScene.name}` }}
-          </h3>
-          <button
-            v-if="!releaseContext"
-            type="button"
-            class="modal-close"
-            aria-label="关闭"
-            :disabled="publishSubmitting"
-            @click="closeModal"
-          >
-            ×
-          </button>
-        </header>
-        <div class="modal-body publish-body">
-          <div class="publish-content">
-            <p
-              v-if="transportIsHttp && releaseContext && !assemblyHttpContext"
-              class="publish-bypass__warning"
-              role="alert"
+          <header class="modal-header">
+            <h3 id="publish-modal-title">
+              {{ releaseContext ? 'Extension 发布信息' : `发布 Extension · ${modalScene.name}` }}
+            </h3>
+            <button
+              v-if="!releaseContext"
+              type="button"
+              class="modal-close"
+              aria-label="关闭"
+              :disabled="publishSubmitting"
+              @click="closeModal"
             >
-              当前场景缺少场景编码，无法管理布局、旁路或执行发布，请返回场景配置补充编码。
-            </p>
-            <section v-if="releaseContext" class="publish-overview" aria-label="Extension 信息">
-              <div class="publish-overview__identity">
-                <span class="publish-overview__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none">
-                    <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
-                    <path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.25l8 4.5" />
-                  </svg>
-                </span>
-                <div class="publish-overview__intro">
-                  <h4 class="publish-overview__name">
-                    {{ publishExtension.name || '未提供名称' }}
-                  </h4>
-                </div>
-              </div>
-              <dl class="publish-overview__metadata">
-                <div class="publish-overview__dimension">
-                  <dt>归属于</dt>
-                  <dd>
-                    <div class="publish-overview__dimension-name">
-                      <span class="publish-overview__scope-tag">{{ publishDimension.type }}</span>
-                      <strong>{{ publishDimension.name }}</strong>
-                    </div>
-                  </dd>
-                </div>
-                <div>
-                  <dt>所属场景</dt>
-                  <dd class="publish-overview__scene">
-                    <span>{{ modalScene.primary || '未提供一级场景' }}</span>
-                    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-                      <path d="m6 4 4 4-4 4" />
+              ×
+            </button>
+          </header>
+          <div class="modal-body publish-body">
+            <div class="publish-content">
+              <p
+                v-if="transportIsHttp && releaseContext && !assemblyHttpContext"
+                class="publish-bypass__warning"
+                role="alert"
+              >
+                当前场景缺少场景编码，无法管理布局、旁路或执行发布，请返回场景配置补充编码。
+              </p>
+              <section v-if="releaseContext" class="publish-overview" aria-label="Extension 信息">
+                <div class="publish-overview__identity">
+                  <span class="publish-overview__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+                      <path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.25l8 4.5" />
                     </svg>
-                    <strong>{{ modalScene.name || '未提供二级场景' }}</strong>
-                  </dd>
+                  </span>
+                  <div class="publish-overview__intro">
+                    <h4 class="publish-overview__name">
+                      {{ publishExtension.name || '未提供名称' }}
+                    </h4>
+                  </div>
                 </div>
-              </dl>
-            </section>
-            <template v-else>
-              <label class="modal-field">
-                <span>
-                  Extension 名称 <em>*</em>
-                  <small v-if="publishNameLocked" class="lock-tag">已发布，不可修改</small>
-                </span>
-                <input
-                  v-model="publishForm.name"
-                  type="text"
-                  maxlength="64"
-                  pattern="[a-z0-9-]{1,64}"
-                  :readonly="publishNameLocked"
-                  :disabled="publishSubmitting"
-                />
-                <small v-if="requiredExtensionNamePrefix" class="field-hint">
-                  需以产品名称的小写形式“{{ requiredExtensionNamePrefix }}”开头
-                </small>
-                <small v-if="publishNameLocked" class="field-hint"
-                  >非首次发布，名称沿用历史版本。</small
-                >
-              </label>
-              <label class="modal-field">
-                <span>Extension 描述 <em>*</em></span>
-                <textarea
-                  v-model="publishForm.description"
-                  rows="3"
-                  placeholder="请输入 Extension 描述"
-                  :disabled="publishSubmitting"
-                />
-              </label>
-            </template>
-            <div :class="{ 'publish-settings': Boolean(releaseContext) }">
-              <label class="modal-field">
-                <span>发布通道 <em>*</em></span>
-                <HarnessSelect
-                  v-model="publishForm.channel"
-                  :disabled="publishSubmitting"
-                  :searchable="false"
-                  :options="[
-                    { value: 'beta', label: 'beta' },
-                    { value: 'product', label: 'product' },
-                  ]"
-                />
-                <small class="field-hint">系统将在发布时自动递增 Extension 版本号。</small>
-              </label>
-              <label class="modal-field">
-                <span>目标组织 <em>*</em></span>
-                <HarnessSelect
-                  v-model="publishForm.organizationId"
-                  :disabled="publishSubmitting || organizationLoading || organizations.length === 0"
-                  :options="[
-                    ...(organizationLoading ? [{ value: '', label: '正在加载组织…' }] : []),
-                    ...(!organizationLoading && organizations.length === 0
-                      ? [{ value: '', label: '暂无可发布组织' }]
-                      : []),
-                    ...organizations.map((organization) => ({
-                      value: organization.id,
-                      label: organization.name,
-                    })),
-                  ]"
-                />
-              </label>
-              <label v-if="releaseContext" class="modal-field is-wide">
-                <span>Extension 描述 <em>*</em></span>
-                <textarea
-                  v-model="publishForm.description"
-                  rows="3"
-                  placeholder="请输入 Extension 描述"
-                  aria-label="Extension 描述"
-                  :disabled="publishSubmitting"
-                />
-              </label>
-            </div>
-            <section
-              v-if="!releaseContext && modalScene.hasBypass === true"
-              class="publish-bypass"
-              aria-label="发布时继承当前旁路文件"
-            >
-              <label class="publish-bypass__choice">
-                <input
-                  v-model="publishForm.inheritBypass"
-                  type="checkbox"
-                  :disabled="publishSubmitting"
-                />
-                <span>发布时继承当前旁路文件</span>
-              </label>
-              <p v-if="publishForm.inheritBypass" class="field-hint">
-                本次发布将包含以下编辑态旁路文件。
-              </p>
-              <p v-else class="publish-bypass__warning" role="alert">
-                本次发布将在打包前清空编辑态旁路文件，请确认后发布。
-              </p>
-              <ul>
-                <li v-for="entry in modalScene.bypassEntries" :key="entry.path">
-                  <code>{{ entry.path }}</code>
-                  <span>{{ formatBypassSize(entry.size) }}</span>
-                </li>
-              </ul>
-            </section>
-            <div class="modal-field">
-              <span>包含清单（{{ publishItems.length }} 项）</span>
-              <div class="publish-summary">
-                <section
-                  v-for="section in capabilitySections"
-                  :key="section.type"
-                  class="capability-folder"
-                >
+                <dl class="publish-overview__metadata">
+                  <div class="publish-overview__dimension">
+                    <dt>归属于</dt>
+                    <dd>
+                      <div class="publish-overview__dimension-name">
+                        <span class="publish-overview__scope-tag">{{ publishDimension.type }}</span>
+                        <strong>{{ publishDimension.name }}</strong>
+                      </div>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>所属场景</dt>
+                    <dd class="publish-overview__scene">
+                      <span>{{ modalScene.primary || '未提供一级场景' }}</span>
+                      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
+                        <path d="m6 4 4 4-4 4" />
+                      </svg>
+                      <strong>{{ modalScene.name || '未提供二级场景' }}</strong>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <template v-else>
+                <label class="modal-field">
+                  <span>
+                    Extension 名称 <em>*</em>
+                    <small v-if="publishNameLocked" class="lock-tag">已发布，不可修改</small>
+                  </span>
+                  <input
+                    v-model="publishForm.name"
+                    type="text"
+                    maxlength="64"
+                    pattern="[a-z0-9-]{1,64}"
+                    :readonly="publishNameLocked"
+                    :disabled="publishSubmitting"
+                  />
+                  <small
+                    v-if="requiredExtensionNamePrefix"
+                    class="field-hint catalog-prefix-warning"
+                  >
+                    建议以产品名称的小写形式“{{ requiredExtensionNamePrefix }}”开头
+                  </small>
+                  <small v-if="publishNameLocked" class="field-hint"
+                    >非首次发布，名称沿用历史版本。</small
+                  >
+                </label>
+                <label class="modal-field">
+                  <span>Extension 描述 <em>*</em></span>
+                  <textarea
+                    v-model="publishForm.description"
+                    rows="3"
+                    placeholder="请输入 Extension 描述"
+                    :disabled="publishSubmitting"
+                  />
+                </label>
+              </template>
+              <div class="modal-field is-wide release-note-field">
+                <div class="release-note-field__heading">
+                  <span>发布说明</span>
                   <button
+                    v-if="transportIsHttp"
                     type="button"
-                    class="folder-heading"
-                    :aria-expanded="isPublishFolderExpanded(section.type)"
-                    @click="togglePublishFolder(section.type)"
+                    class="extension-button extension-button--ghost extension-button--small"
+                    :disabled="releaseNoteGenerating || publishSubmitting"
+                    @click="generateReleaseNote"
                   >
-                    <span
-                      class="folder-caret"
-                      :class="{ 'is-open': isPublishFolderExpanded(section.type) }"
-                      >›</span
-                    >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3.5 6.5h6l2 2h9v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.5Z" />
-                    </svg>
-                    <strong>{{ section.folder }}/</strong>
-                    <span class="folder-count">{{
-                      publishCapabilitiesForType(section.type).length
-                    }}</span>
+                    {{ releaseNoteGenerating ? '生成中…' : '一键填充' }}
                   </button>
-                  <ul
-                    v-if="publishCapabilitiesForType(section.type).length"
-                    v-show="isPublishFolderExpanded(section.type)"
-                    class="capability-list"
+                </div>
+                <textarea
+                  v-model="publishForm.releaseNote"
+                  rows="4"
+                  placeholder="请输入或一键填充版本变更说明"
+                  aria-label="发布说明"
+                  :disabled="publishSubmitting"
+                />
+                <small v-if="releaseNoteError" class="release-note-error" role="alert">
+                  {{ releaseNoteError }}
+                </small>
+              </div>
+              <div :class="{ 'publish-settings': Boolean(releaseContext) }">
+                <label class="modal-field">
+                  <span>发布通道 <em>*</em></span>
+                  <HarnessSelect
+                    v-model="publishForm.channel"
+                    :disabled="publishSubmitting"
+                    :searchable="false"
+                    :options="[
+                      { value: 'beta', label: 'beta' },
+                      { value: 'product', label: 'product' },
+                    ]"
+                  />
+                  <small class="field-hint">系统将在发布时自动递增 Extension 版本号。</small>
+                </label>
+                <label class="modal-field">
+                  <span>目标组织 <em>*</em></span>
+                  <HarnessSelect
+                    v-model="publishForm.organizationId"
+                    :disabled="
+                      publishSubmitting || organizationLoading || organizations.length === 0
+                    "
+                    :options="[
+                      ...(organizationLoading ? [{ value: '', label: '正在加载组织…' }] : []),
+                      ...(!organizationLoading && organizations.length === 0
+                        ? [{ value: '', label: '暂无可发布组织' }]
+                        : []),
+                      ...organizations.map((organization) => ({
+                        value: organization.id,
+                        label: organization.name,
+                      })),
+                    ]"
+                  />
+                </label>
+                <label v-if="releaseContext" class="modal-field is-wide">
+                  <span>Extension 描述 <em>*</em></span>
+                  <textarea
+                    v-model="publishForm.description"
+                    rows="3"
+                    placeholder="请输入 Extension 描述"
+                    aria-label="Extension 描述"
+                    :disabled="publishSubmitting"
+                  />
+                </label>
+              </div>
+              <section
+                v-if="!releaseContext && modalScene.hasBypass === true"
+                class="publish-bypass"
+                aria-label="发布时继承当前旁路文件"
+              >
+                <label class="publish-bypass__choice">
+                  <input
+                    v-model="publishForm.inheritBypass"
+                    type="checkbox"
+                    :disabled="publishSubmitting"
+                  />
+                  <span>发布时继承当前旁路文件</span>
+                </label>
+                <p v-if="publishForm.inheritBypass" class="field-hint">
+                  本次发布将包含以下编辑态旁路文件。
+                </p>
+                <p v-else class="publish-bypass__warning" role="alert">
+                  本次发布将在打包前清空编辑态旁路文件，请确认后发布。
+                </p>
+                <ul>
+                  <li v-for="entry in modalScene.bypassEntries" :key="entry.path">
+                    <code>{{ entry.path }}</code>
+                    <span>{{ formatBypassSize(entry.size) }}</span>
+                  </li>
+                </ul>
+              </section>
+              <div class="modal-field">
+                <span>包含清单（{{ publishItems.length }} 项）</span>
+                <div class="publish-summary">
+                  <section
+                    v-for="section in capabilitySections"
+                    :key="section.type"
+                    class="capability-folder"
                   >
-                    <li
-                      v-for="capability in publishCapabilitiesForType(section.type)"
-                      :key="capability.id"
-                      class="capability-item"
+                    <button
+                      type="button"
+                      class="folder-heading"
+                      :aria-expanded="isPublishFolderExpanded(section.type)"
+                      @click="togglePublishFolder(section.type)"
                     >
-                      <button
-                        type="button"
-                        class="capability-row"
-                        :class="{
-                          'is-open': publishExpandedCapabilities.has(
-                            capabilityKey(modalScene, capability, section.type),
-                          ),
-                        }"
-                        :aria-expanded="
-                          publishExpandedCapabilities.has(
-                            capabilityKey(modalScene, capability, section.type),
-                          )
-                        "
-                        @click="togglePublishCapability(modalScene, capability, section.type)"
+                      <span
+                        class="folder-caret"
+                        :class="{ 'is-open': isPublishFolderExpanded(section.type) }"
+                        >›</span
                       >
-                        <span class="capability-caret">›</span>
-                        <img class="capability-icon" :src="section.iconSrc" :alt="section.label" />
-                        <span
-                          class="capability-type-tag"
-                          :class="`capability-type-tag--${section.type}`"
-                        >
-                          {{ capabilityTypeMeta[section.type].label }}
-                        </span>
-                        <span class="capability-name">{{ capability.name }}</span>
-                        <span class="capability-release-meta">
-                          <span class="capability-version"
-                            >v{{ displayVersion(capability.version) }}</span
-                          >
-                        </span>
-                      </button>
-
-                      <ul
-                        v-if="
-                          publishExpandedCapabilities.has(
-                            capabilityKey(modalScene, capability, section.type),
-                          )
-                        "
-                        class="file-list"
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3.5 6.5h6l2 2h9v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.5Z" />
+                      </svg>
+                      <strong>{{ section.folder }}/</strong>
+                      <span class="folder-count">{{
+                        publishCapabilitiesForType(section.type).length
+                      }}</span>
+                    </button>
+                    <ul
+                      v-if="publishCapabilitiesForType(section.type).length"
+                      v-show="isPublishFolderExpanded(section.type)"
+                      class="capability-list"
+                    >
+                      <li
+                        v-for="capability in publishCapabilitiesForType(section.type)"
+                        :key="capability.id"
+                        class="capability-item"
                       >
-                        <li
-                          v-if="
-                            loadingCapabilities.has(
+                        <button
+                          type="button"
+                          class="capability-row"
+                          :class="{
+                            'is-open': publishExpandedCapabilities.has(
+                              capabilityKey(modalScene, capability, section.type),
+                            ),
+                          }"
+                          :aria-expanded="
+                            publishExpandedCapabilities.has(
                               capabilityKey(modalScene, capability, section.type),
                             )
                           "
-                          class="folder-empty"
+                          @click="togglePublishCapability(modalScene, capability, section.type)"
                         >
-                          正在加载目录…
-                        </li>
-                        <li
-                          v-else-if="
-                            capabilityErrors[capabilityKey(modalScene, capability, section.type)]
-                          "
-                          class="folder-empty folder-empty--error"
-                        >
-                          {{
-                            capabilityErrors[capabilityKey(modalScene, capability, section.type)]
-                          }}
-                        </li>
-                        <template v-else-if="section.type === 'skill'">
-                          <li v-for="file in capability.files" :key="file.name">
-                            <button
-                              type="button"
-                              class="file-row"
-                              :class="{
-                                'is-open': publishExpandedFiles.has(
-                                  fileKey(modalScene, capability, file.name, section.type),
-                                ),
-                              }"
-                              :aria-expanded="
-                                publishExpandedFiles.has(
-                                  fileKey(modalScene, capability, file.name, section.type),
-                                )
-                              "
-                              @click="
-                                togglePublishFile(modalScene, capability, section.type, file.name)
-                              "
+                          <span class="capability-caret">›</span>
+                          <img
+                            class="capability-icon"
+                            :src="section.iconSrc"
+                            :alt="section.label"
+                          />
+                          <span
+                            class="capability-type-tag"
+                            :class="`capability-type-tag--${section.type}`"
+                          >
+                            {{ capabilityTypeMeta[section.type].label }}
+                          </span>
+                          <span class="capability-name">{{ capability.name }}</span>
+                          <span class="capability-release-meta">
+                            <span class="capability-version"
+                              >v{{ displayVersion(capability.version) }}</span
                             >
-                              <span class="file-caret">›</span>
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M6 3.5h8l4 4V20H6V3.5Z" />
-                                <path d="M14 3.5v4h4" />
-                              </svg>
-                              <span class="file-name">{{ file.name }}</span>
-                            </button>
-                            <pre
-                              v-if="
-                                publishExpandedFiles.has(
-                                  fileKey(modalScene, capability, file.name, section.type),
-                                )
-                              "
-                              class="file-content"
-                              >{{
-                                loadingFiles.has(
-                                  fileKey(modalScene, capability, file.name, section.type),
-                                )
-                                  ? '正在加载…'
-                                  : fileErrors[
-                                      fileKey(modalScene, capability, file.name, section.type)
-                                    ] ||
-                                    file.content ||
-                                    '(空)'
-                              }}</pre>
-                          </li>
-                          <li v-if="capability.files.length === 0" class="folder-empty">
-                            暂无文件
-                          </li>
-                        </template>
-                        <li v-else-if="capability.files[0]">
-                          <pre class="file-content file-content--direct">{{
-                            loadingFiles.has(
-                              fileKey(
-                                modalScene,
-                                capability,
-                                capability.files[0].name,
-                                section.type,
-                              ),
+                          </span>
+                        </button>
+
+                        <ul
+                          v-if="
+                            publishExpandedCapabilities.has(
+                              capabilityKey(modalScene, capability, section.type),
                             )
-                              ? '正在加载…'
-                              : fileErrors[
-                                  fileKey(
-                                    modalScene,
-                                    capability,
-                                    capability.files[0].name,
-                                    section.type,
+                          "
+                          class="file-list"
+                        >
+                          <li
+                            v-if="
+                              loadingCapabilities.has(
+                                capabilityKey(modalScene, capability, section.type),
+                              )
+                            "
+                            class="folder-empty"
+                          >
+                            正在加载目录…
+                          </li>
+                          <li
+                            v-else-if="
+                              capabilityErrors[capabilityKey(modalScene, capability, section.type)]
+                            "
+                            class="folder-empty folder-empty--error"
+                          >
+                            {{
+                              capabilityErrors[capabilityKey(modalScene, capability, section.type)]
+                            }}
+                          </li>
+                          <template v-else-if="section.type === 'skill'">
+                            <li v-for="file in capability.files" :key="file.name">
+                              <button
+                                type="button"
+                                class="file-row"
+                                :class="{
+                                  'is-open': publishExpandedFiles.has(
+                                    fileKey(modalScene, capability, file.name, section.type),
+                                  ),
+                                }"
+                                :aria-expanded="
+                                  publishExpandedFiles.has(
+                                    fileKey(modalScene, capability, file.name, section.type),
                                   )
-                                ] ||
-                                capability.files[0].content ||
-                                '(空)'
-                          }}</pre>
-                        </li>
-                        <li v-else class="folder-empty">暂无文件</li>
-                      </ul>
-                    </li>
-                  </ul>
-                  <div v-else v-show="isPublishFolderExpanded(section.type)" class="folder-empty">
-                    无
-                  </div>
-                </section>
+                                "
+                                @click="
+                                  togglePublishFile(modalScene, capability, section.type, file.name)
+                                "
+                              >
+                                <span class="file-caret">›</span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <path d="M6 3.5h8l4 4V20H6V3.5Z" />
+                                  <path d="M14 3.5v4h4" />
+                                </svg>
+                                <span class="file-name">{{ file.name }}</span>
+                              </button>
+                              <pre
+                                v-if="
+                                  publishExpandedFiles.has(
+                                    fileKey(modalScene, capability, file.name, section.type),
+                                  )
+                                "
+                                class="file-content"
+                                >{{
+                                  loadingFiles.has(
+                                    fileKey(modalScene, capability, file.name, section.type),
+                                  )
+                                    ? '正在加载…'
+                                    : fileErrors[
+                                        fileKey(modalScene, capability, file.name, section.type)
+                                      ] ||
+                                      file.content ||
+                                      '(空)'
+                                }}</pre>
+                            </li>
+                            <li v-if="capability.files.length === 0" class="folder-empty">
+                              暂无文件
+                            </li>
+                          </template>
+                          <li v-else-if="capability.files[0]">
+                            <pre class="file-content file-content--direct">{{
+                              loadingFiles.has(
+                                fileKey(
+                                  modalScene,
+                                  capability,
+                                  capability.files[0].name,
+                                  section.type,
+                                ),
+                              )
+                                ? '正在加载…'
+                                : fileErrors[
+                                    fileKey(
+                                      modalScene,
+                                      capability,
+                                      capability.files[0].name,
+                                      section.type,
+                                    )
+                                  ] ||
+                                  capability.files[0].content ||
+                                  '(空)'
+                            }}</pre>
+                          </li>
+                          <li v-else class="folder-empty">暂无文件</li>
+                        </ul>
+                      </li>
+                    </ul>
+                    <div v-else v-show="isPublishFolderExpanded(section.type)" class="folder-empty">
+                      无
+                    </div>
+                  </section>
+                </div>
               </div>
-            </div>
-            <p
-              v-if="selectedPublishCheck?.message"
-              class="extension-follow-publish-note publish-check-message"
-              :class="{
-                'is-success': selectedPublishCheck.canPublish === true,
-                'is-error': selectedPublishCheck.canPublish === false,
-              }"
-            >
-              {{ selectedPublishCheck.message }}
-            </p>
-            <div v-if="organizationError" class="modal-error" role="alert">
-              <p>{{ organizationError }}</p>
+              <p
+                v-if="selectedPublishCheck?.message"
+                class="extension-follow-publish-note publish-check-message"
+                :class="{
+                  'is-success': selectedPublishCheck.canPublish === true,
+                  'is-error': selectedPublishCheck.canPublish === false,
+                }"
+              >
+                {{ selectedPublishCheck.message }}
+              </p>
+              <div v-if="organizationError" class="modal-error" role="alert">
+                <p>{{ organizationError }}</p>
+                <button
+                  type="button"
+                  class="extension-button extension-button--ghost"
+                  :disabled="organizationLoading"
+                  @click="loadHttpOrganizations"
+                >
+                  重新加载组织
+                </button>
+              </div>
+              <p v-if="publishError && !releaseContext" class="modal-error" role="alert">
+                {{ publishError }}
+              </p>
               <button
+                v-if="releaseContext && (!modalScene.publishable || modalScene.publishing)"
                 type="button"
                 class="extension-button extension-button--ghost"
-                :disabled="organizationLoading"
-                @click="loadHttpOrganizations"
+                @click="emit('reload')"
               >
-                重新加载组织
+                重新加载
               </button>
             </div>
-            <p v-if="publishError && !releaseContext" class="modal-error" role="alert">
-              {{ publishError }}
-            </p>
-            <button
-              v-if="releaseContext && (!modalScene.publishable || modalScene.publishing)"
-              type="button"
-              class="extension-button extension-button--ghost"
-              @click="emit('reload')"
-            >
-              重新加载
-            </button>
           </div>
-        </div>
-        <footer v-if="!releaseContext" class="modal-footer">
-          <button
-            type="button"
-            class="extension-button extension-button--ghost extension-button--modal-action"
-            :disabled="publishSubmitting"
-            @click="closeModal"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            class="extension-button extension-button--publish extension-button--modal-action"
-            :disabled="
-              publishSubmitting ||
-              assemblyLoading ||
-              packagingBusy ||
-              organizationLoading ||
-              organizations.length === 0 ||
-              selectedPublishCheck?.canPublish === false ||
-              !modalScene.publishable ||
-              Boolean(modalScene.publishing)
-            "
-            @click="confirmPublish"
-          >
-            {{ publishSubmitting ? '发布中…' : '确认发布' }}
-          </button>
-        </footer>
+          <footer v-if="!releaseContext" class="modal-footer">
+            <button
+              type="button"
+              class="extension-button extension-button--ghost extension-button--modal-action"
+              :disabled="publishSubmitting"
+              @click="closeModal"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="extension-button extension-button--publish extension-button--modal-action"
+              :disabled="
+                publishSubmitting ||
+                assemblyLoading ||
+                packagingBusy ||
+                organizationLoading ||
+                organizations.length === 0 ||
+                selectedPublishCheck?.canPublish === false ||
+                !modalScene.publishable ||
+                Boolean(modalScene.publishing)
+              "
+              @click="confirmPublish"
+            >
+              {{ publishSubmitting ? '发布中…' : '确认发布' }}
+            </button>
+          </footer>
         </section>
 
         <template #actions>
@@ -2469,6 +2539,10 @@ onBeforeUnmount(() => {
                 </header>
                 <div class="timeline-card__body">
                   <p>{{ release.description }}</p>
+                  <div v-if="release.releaseNote" class="history-release-note">
+                    <strong>发布说明</strong>
+                    <p>{{ release.releaseNote }}</p>
+                  </div>
                   <div
                     v-if="release.status === '失败' && release.failReason"
                     class="failure-reason"
@@ -4055,6 +4129,18 @@ onBeforeUnmount(() => {
   grid-column: 1 / -1;
 }
 
+.release-note-field__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.release-note-error {
+  color: #b42318;
+  font-size: 12px;
+}
+
 .modal-field {
   display: grid;
   gap: 6px;
@@ -4328,6 +4414,28 @@ onBeforeUnmount(() => {
   color: #667085;
   font-size: 10px;
   line-height: 1.55;
+}
+
+.history-release-note {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8faff;
+}
+
+.history-release-note strong {
+  color: #475467;
+  font-size: 10px;
+}
+
+.history-release-note p {
+  margin: 4px 0 0;
+  color: #667085;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .failure-reason {

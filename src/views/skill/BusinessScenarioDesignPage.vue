@@ -1794,8 +1794,7 @@ async function createAsset() {
                       :key="node.id"
                       class="stage-node"
                     >
-                      <b>{{ node.name }}</b
-                      ><span v-for="asset in node.assets" :key="asset.assetId"
+                      <b>{{ node.name }}</b><span v-for="asset in node.assets" :key="asset.assetId"
                         ><b>{{ asset.type }}</b
                         >{{
                           assets.find((a) => a._id === asset.assetId)?.name || '未找到资产'
@@ -1882,10 +1881,10 @@ async function createAsset() {
         >
           <span>场景编码 <span class="required-mark" aria-hidden="true">*</span></span>
           <input v-model="scenarioForm.code" maxlength="64" required placeholder="请输入场景编码" />
-          <small>
+          <small class="catalog-prefix-warning">
             该编码将作为发布的 Extension 名称：{{
               productCatalogItemPrefix
-                ? `以 ${productCatalogItemPrefix} 开头，`
+                ? `建议以 ${productCatalogItemPrefix} 开头，`
                 : suggestedProductCatalogItemPrefix
                   ? `建议使用“${suggestedProductCatalogItemPrefix}”作为名称前缀，`
                   : ''
@@ -2149,8 +2148,7 @@ async function createAsset() {
               :disabled="!canGoStep(i)"
               @click="goStep(i)"
             >
-              <b>{{ i + 1 }}</b
-              ><span>{{ label }}</span>
+              <b>{{ i + 1 }}</b><span>{{ label }}</span>
             </button></template
           >
         </nav>
@@ -2179,10 +2177,10 @@ async function createAsset() {
               placeholder="请输入场景编码"
             /><small v-if="currentScenario?.releaseCount"
               >该场景已发布过版本，编码已锁定不可修改。</small
-            ><small v-else>
+            ><small v-else class="catalog-prefix-warning">
               该编码将作为发布的 Extension 名称：{{
                 productCatalogItemPrefix
-                  ? `以 ${productCatalogItemPrefix} 开头，`
+                  ? `建议以 ${productCatalogItemPrefix} 开头，`
                   : suggestedProductCatalogItemPrefix
                     ? `建议使用“${suggestedProductCatalogItemPrefix}”作为名称前缀，`
                     : ''
@@ -2452,10 +2450,10 @@ async function createAsset() {
               <label>
                 Command 名称 *
                 <input v-model="wizard.commandDraft.name" placeholder="请输入 Command 名称" />
-                <span class="capability-field-hint">
+                <span class="capability-field-hint catalog-prefix-warning">
                   {{
                     productCatalogItemPrefix
-                      ? `以 ${productCatalogItemPrefix} 开头，`
+                      ? `建议以 ${productCatalogItemPrefix} 开头，`
                       : suggestedProductCatalogItemPrefix
                         ? `建议使用“${suggestedProductCatalogItemPrefix}”作为名称前缀，`
                         : ''
@@ -2568,10 +2566,10 @@ async function createAsset() {
                   v-model="wizard.assetDraft.name"
                   :placeholder="`请输入 ${wizard.assetDraft.assetType} 名称`"
                 />
-                <span class="capability-field-hint">
+                <span class="capability-field-hint catalog-prefix-warning">
                   {{
                     productCatalogItemPrefix
-                      ? `以 ${productCatalogItemPrefix} 开头，`
+                      ? `建议以 ${productCatalogItemPrefix} 开头，`
                       : suggestedProductCatalogItemPrefix
                         ? `建议使用“${suggestedProductCatalogItemPrefix}”作为名称前缀，`
                         : ''

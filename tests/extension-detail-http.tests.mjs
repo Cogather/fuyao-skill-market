@@ -39,6 +39,7 @@ const detailData = {
     extensionName: 'udm-mml-e2e-extension',
     version: '1.0.0',
     description: '详情接口返回的扩展说明',
+    releaseNote: '上一版本的发布说明',
     publishStatus: '发布成功',
   },
   components: {
@@ -69,6 +70,7 @@ try {
     assert.equal(result.sceneExtensionCode, 'scene-code-001');
     assert.equal(result.extension.name, 'udm-mml-e2e-extension');
     assert.equal(result.layoutMode, 'testagent');
+    assert.equal(result.releases[0].releaseNote, '上一版本的发布说明');
     assert.equal(result.hasBypass, true);
     assert.deepEqual(result.bypassEntries, [{ path: ' docs/config.json ', size: 24 }]);
     for (const [metadata, expectedCode] of [
@@ -91,6 +93,32 @@ try {
       assert.equal(normalized.extension.name, 'udm-mml-e2e-extension');
     }
   });
+  await test('release note generation uses the real GET contract and validates the envelope', async () => {
+    const { generateHttpExtensionReleaseNote } = await server.ssrLoadModule(
+      '/src/services/skillMarket/extensionPublishHttp.ts',
+    );
+    let generateRequest;
+    request.harnessApi = async (config) => {
+      generateRequest = config;
+      return success({ releaseNote: '根据组件差异生成的发布说明' });
+    };
+    const result = await generateHttpExtensionReleaseNote('user-001', 'udm-package');
+    assert.equal(result, '根据组件差异生成的发布说明');
+    assert.deepEqual(generateRequest, {
+      url: '/extensions/release-note/generate',
+      method: 'GET',
+      params: { userId: 'user-001', extensionName: 'udm-package' },
+    });
+    request.harnessApi = async () => ({
+      meta: { success: false, message: '暂无可生成的变更' },
+      data: null,
+    });
+    await assert.rejects(
+      () => generateHttpExtensionReleaseNote('user-001', 'udm-package'),
+      /暂无可生成的变更/,
+    );
+  });
+
   await test('publication forwards bypass choices to the real save request without layout metadata', async () => {
     const { publishHttpExtension } = await server.ssrLoadModule(
       '/src/services/skillMarket/extensionPublishHttp.ts',
