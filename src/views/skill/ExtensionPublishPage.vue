@@ -4112,8 +4112,15 @@ onBeforeUnmount(() => {
 }
 
 .publish-settings .modal-field {
+  display: flex;
+  height: 100%;
   min-width: 0;
+  flex-direction: column;
   align-content: start;
+}
+
+.publish-settings .modal-field textarea {
+  margin-top: auto;
 }
 
 .publish-settings .extension-description-field textarea {

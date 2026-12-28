@@ -2740,6 +2740,16 @@ onBeforeUnmount(() => {
   column-gap: 16px;
 }
 
+.publish-settings .modal-field {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.publish-settings .modal-field textarea {
+  margin-top: auto;
+}
+
 .publish-settings .extension-description-field textarea {
   min-height: 56px;
 }
