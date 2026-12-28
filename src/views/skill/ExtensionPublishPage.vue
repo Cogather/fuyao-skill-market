@@ -4119,12 +4119,18 @@ onBeforeUnmount(() => {
   align-content: start;
 }
 
-.publish-settings .modal-field textarea {
-  margin-top: auto;
+.publish-settings .modal-field > span,
+.publish-settings .release-note-field__heading {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.publish-settings .extension-description-field textarea {
-  min-height: 56px;
+.publish-settings .modal-field textarea {
+  flex: 1;
+  min-height: 72px;
+  margin-top: 0;
 }
 
 .publish-settings .modal-field.is-wide {
