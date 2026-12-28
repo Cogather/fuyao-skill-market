@@ -2055,41 +2055,8 @@ onBeforeUnmount(() => {
                     >非首次发布，名称沿用历史版本。</small
                   >
                 </label>
-                <label class="modal-field">
-                  <span>Extension 描述 <em>*</em></span>
-                  <textarea
-                    v-model="publishForm.description"
-                    rows="3"
-                    placeholder="请输入 Extension 描述"
-                    :disabled="publishSubmitting"
-                  />
-                </label>
               </template>
-              <div class="modal-field is-wide release-note-field">
-                <div class="release-note-field__heading">
-                  <span>发布说明</span>
-                  <button
-                    v-if="transportIsHttp"
-                    type="button"
-                    class="extension-button extension-button--ghost extension-button--small"
-                    :disabled="releaseNoteGenerating || publishSubmitting"
-                    @click="generateReleaseNote"
-                  >
-                    {{ releaseNoteGenerating ? '生成中…' : '一键填充' }}
-                  </button>
-                </div>
-                <textarea
-                  v-model="publishForm.releaseNote"
-                  rows="4"
-                  placeholder="请输入或一键填充版本变更说明"
-                  aria-label="发布说明"
-                  :disabled="publishSubmitting"
-                />
-                <small v-if="releaseNoteError" class="release-note-error" role="alert">
-                  {{ releaseNoteError }}
-                </small>
-              </div>
-              <div :class="{ 'publish-settings': Boolean(releaseContext) }">
+              <div class="publish-settings">
                 <label class="modal-field">
                   <span>发布通道 <em>*</em></span>
                   <HarnessSelect
@@ -2122,16 +2089,40 @@ onBeforeUnmount(() => {
                     ]"
                   />
                 </label>
-                <label v-if="releaseContext" class="modal-field is-wide">
+                <label class="modal-field extension-description-field">
                   <span>Extension 描述 <em>*</em></span>
                   <textarea
                     v-model="publishForm.description"
-                    rows="3"
+                    rows="2"
                     placeholder="请输入 Extension 描述"
                     aria-label="Extension 描述"
                     :disabled="publishSubmitting"
                   />
                 </label>
+                <div class="modal-field release-note-field">
+                  <div class="release-note-field__heading">
+                    <span>发布说明</span>
+                    <button
+                      v-if="transportIsHttp"
+                      type="button"
+                      class="extension-button extension-button--ghost extension-button--small"
+                      :disabled="releaseNoteGenerating || publishSubmitting"
+                      @click="generateReleaseNote"
+                    >
+                      {{ releaseNoteGenerating ? '生成中…' : '一键填充' }}
+                    </button>
+                  </div>
+                  <textarea
+                    v-model="publishForm.releaseNote"
+                    rows="3"
+                    placeholder="请输入或一键填充版本变更说明"
+                    aria-label="发布说明"
+                    :disabled="publishSubmitting"
+                  />
+                  <small v-if="releaseNoteError" class="release-note-error" role="alert">
+                    {{ releaseNoteError }}
+                  </small>
+                </div>
               </div>
               <section
                 v-if="!releaseContext && modalScene.hasBypass === true"
@@ -4123,6 +4114,10 @@ onBeforeUnmount(() => {
 .publish-settings .modal-field {
   min-width: 0;
   align-content: start;
+}
+
+.publish-settings .extension-description-field textarea {
+  min-height: 56px;
 }
 
 .publish-settings .modal-field.is-wide {
