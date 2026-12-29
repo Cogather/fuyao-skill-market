@@ -24,9 +24,11 @@ try {
       publishing: false,
     }),
   );
-  assert.match(html, /CodeAgent（标准）/);
+  assert.doesNotMatch(html, /release-target-bar/);
+  assert.doesNotMatch(html, /发布目标/);
+  assert.doesNotMatch(html, /CodeAgent（标准）/);
   assert.doesNotMatch(html, />\s*TestAgent\s*</);
-  console.log('PASS TestAgent option is hidden while CodeAgent remains the default');
+  console.log('PASS release target row is removed while internal layout state remains supported');
 } finally {
   await server.close();
 }
