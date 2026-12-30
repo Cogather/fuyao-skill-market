@@ -683,10 +683,6 @@ function ensureProductCapabilityNamePrefix(): boolean {
   const prefix = requiredCapabilityNamePrefix.value;
   if (!prefix) return true;
   const name = editor.name.trim();
-  if (!name.startsWith(prefix)) {
-    editor.error = `\u4ea7\u54c1\u7ea7 ${capabilityLabel.value} \u540d\u79f0\u9700\u4ee5\u4ea7\u54c1\u540d\u79f0\u7684\u5c0f\u5199\u5f62\u5f0f\u201c${prefix}\u201d\u5f00\u5934`;
-    return false;
-  }
   if (name.length === prefix.length) {
     editor.error = `\u8bf7\u5728\u201c${prefix}\u201d\u540e\u8865\u5145 ${capabilityLabel.value} \u540d\u79f0`;
     return false;
@@ -1412,14 +1408,20 @@ onMounted(async () => {
                 maxlength="64"
                 :placeholder="`请输入 ${capabilityLabel} 名称`"
               />
-              <small v-if="requiredCapabilityNamePrefix" class="capability-name-prefix-hint">
+              <small
+                v-if="requiredCapabilityNamePrefix"
+                class="capability-name-prefix-hint catalog-prefix-warning"
+              >
                 {{
-                  '\u9700\u4ee5\u4ea7\u54c1\u540d\u79f0\u201c' +
+                  '\u5efa\u8bae\u4ee5\u4ea7\u54c1\u540d\u79f0\u201c' +
                   requiredCapabilityNamePrefix +
                   '\u201d\u5f00\u5934\uff0c\u4ec5\u4f7f\u7528\u5c0f\u5199\u5b57\u6bcd\u3001\u6570\u5b57\u548c\u8fde\u5b57\u7b26\u3002'
                 }}
               </small>
-              <small v-else-if="suggestedCapabilityNamePrefix" class="capability-name-prefix-hint">
+              <small
+                v-else-if="suggestedCapabilityNamePrefix"
+                class="capability-name-prefix-hint catalog-prefix-warning"
+              >
                 建议使用“{{
                   suggestedCapabilityNamePrefix
                 }}”作为名称前缀，仅使用小写字母、数字和连字符。

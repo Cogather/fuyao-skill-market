@@ -129,15 +129,20 @@ try {
       valid.html,
       new RegExp(`placeholder="请输入 ${capabilityType === 'agent' ? 'Agent' : 'Command'} 名称"`),
     );
-    assert.match(valid.html, /需以产品名称“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/);
+    assert.match(
+      valid.html,
+      /建议以产品名称“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/,
+    );
+    assert.match(valid.html, /catalog-prefix-warning/);
   }
   const validSkill = await renderSkillDialog('harness-pipeline');
   assert.equal(validSkill.state.editor.name, 'harness-pipeline-');
   assert.match(validSkill.html, /placeholder="请输入 Skill 名称"/);
   assert.match(
     validSkill.html,
-    /需以产品名称的小写形式“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/,
+    /建议以产品名称的小写形式“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/,
   );
+  assert.match(validSkill.html, /catalog-prefix-warning/);
 
   for (const createOnly of [true, false]) {
     const capability = await renderCapabilityDialog('agent', '智能交付 Agent 平台', createOnly);
@@ -171,9 +176,10 @@ try {
     assert.match(validNameInput, new RegExp(`placeholder="请输入 ${assetType} 名称"`));
     assert.match(
       validEditDialog.html,
-      /需以产品名称的小写形式“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/,
+      /建议以产品名称的小写形式“harness-pipeline-”开头，仅使用小写字母、数字和连字符。/,
       `编辑合法产品下的 ${assetType} 时应补齐名称规则提示`,
     );
+    assert.match(validEditDialog.html, /catalog-prefix-warning/);
   }
 
   console.log(

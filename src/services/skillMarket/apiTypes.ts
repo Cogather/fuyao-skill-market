@@ -199,6 +199,8 @@ export type SkillVersionListItemDto = {
   fileTree: SkillFileTreeField;
   createdBy: string;
   createdAt: string;
+  mrTitle?: string | null;
+  mrDescription?: string | null;
   /** 0 正常，1 已下架（已下架版本不可下载） */
   deleted: number;
 };
@@ -843,6 +845,10 @@ export type HarnessAssetComponentDetailDto = {
     reportUrl?: string | null;
     /** 兼容部分环境返回的来源仓字段名。 */
     repoUrl?: string | null;
+    /** 当前版本来源 MR 的标题与描述。 */
+    mrTitle?: string | null;
+    mrDescription?: string | null;
+    releaseNote?: string | null;
   }>;
 };
 
@@ -899,6 +905,9 @@ export type SkillMasterManagementVersionDto = {
   mrId?: string | null;
   repoUrl?: string | null;
   reportUrl?: string | null;
+  mrTitle?: string | null;
+  mrDescription?: string | null;
+  releaseNote?: string | null;
   tagName?: string | null;
 };
 

@@ -24,7 +24,14 @@ try {
     type: 'EXTENSION',
     firstScene: '应用开发',
     secondScene: '代码开发',
-    versions: [{ version: '1.0.0', uploadedAt: '2026-09-20 10:00:00', uploadedBy: 'u001' }],
+    versions: [
+      {
+        version: '1.0.0',
+        uploadedAt: '2026-09-20 10:00:00',
+        uploadedBy: 'u001',
+        releaseNote: '当前版本的发布说明',
+      },
+    ],
   };
   const versionSnapshot = {
     extensionName: component.name,
@@ -131,6 +138,8 @@ try {
       versionLabelElementAt > releaseTypeElementAt,
       'the release type element appears before the exact version label element',
     );
+    assert.match(html, /版本变更说明/);
+    assert.match(html, /当前版本的发布说明/);
   } finally {
     AgentSkillAssetsPage.setup = originalSetup;
   }

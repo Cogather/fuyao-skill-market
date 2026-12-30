@@ -109,6 +109,8 @@ type DetailVersionRow = {
   updatedAtLabel: string;
   level: string;
   description: string;
+  mrTitle: string;
+  mrDescription: string;
   creator: string;
   department: string;
   skillMdContent: string;
@@ -232,6 +234,8 @@ const detailVersionRows = computed<DetailVersionRow[]>(() => {
         updatedAtLabel: formatDetailVersionDate(updatedAt),
         level: readDetailString(record, ['level', 'status']) || skillLevel,
         description,
+        mrTitle: readDetailString(record, ['mrTitle']),
+        mrDescription: readDetailString(record, ['mrDescription']),
         creator:
           readDetailString(record, ['createdBy', 'creator', 'author', 'publisher']) || skillCreator,
         department: readDetailString(record, [
@@ -1197,6 +1201,19 @@ onBeforeUnmount(() => {
                           class="detail-version-extra"
                         >
                           <p class="detail-version-desc">{{ versionItem.description || '-' }}</p>
+                          <div
+                            v-if="versionItem.mrTitle || versionItem.mrDescription"
+                            class="detail-version-mr"
+                          >
+                            <p v-if="versionItem.mrTitle">
+                              <strong>MR 标题</strong>
+                              <span>{{ versionItem.mrTitle }}</span>
+                            </p>
+                            <p v-if="versionItem.mrDescription">
+                              <strong>MR 描述</strong>
+                              <span>{{ versionItem.mrDescription }}</span>
+                            </p>
+                          </div>
                           <p class="detail-version-owner">
                             {{ detailVersionOwnerText(versionItem) }}
                           </p>
@@ -2452,6 +2469,36 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: 16px;
   color: #64748b;
+}
+
+.detail-version-mr {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8faff;
+}
+
+.detail-version-mr p {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.detail-version-mr strong {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.detail-version-mr span {
+  color: #334155;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .detail-version-side {

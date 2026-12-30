@@ -155,13 +155,15 @@ try {
         productName: 'CurrentProduct',
       },
     };
-    await assert.rejects(update(productInput, 'http'), /需以产品名称/);
+    await update(productInput, 'http');
+    assert.equal(
+      calls.at(-1).body[`${type.toLowerCase()}Name`],
+      'renamed',
+      'a valid non-prefixed name is saved with a warning instead of being blocked',
+    );
     await assert.rejects(update({ ...productInput, name: 'currentproduct-' }, 'http'), /后补充/);
     await update({ ...productInput, name: 'currentproduct-renamed' }, 'http');
-    await assert.rejects(
-      update({ ...productInput, name: 'myproduct-renamed' }, 'http'),
-      /需以产品名称/,
-    );
+    await update({ ...productInput, name: 'myproduct-renamed' }, 'http');
     await update({ ...productInput, name: asset.name }, 'http');
 
     const records = () =>

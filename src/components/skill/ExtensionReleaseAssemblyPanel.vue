@@ -10,10 +10,8 @@ import type { ExtensionAssemblyDetail } from '../../services/skillMarket/extensi
 import {
   countPackageFiles,
   readExtensionArchive,
-  switchAssemblyTarget,
   type ExtensionAssemblyState,
   type ExtensionInheritanceSource,
-  type ExtensionReleaseTarget,
 } from '../../services/skillMarket/extensionReleaseAssembly';
 import ExtensionPackageTreeNode from './ExtensionPackageTreeNode.vue';
 
@@ -68,7 +66,6 @@ const controlsDisabled = computed(
     archiveReading.value ||
     (!props.httpContext && props.disabled),
 );
-const targetDisabled = computed(() => props.publishing || (!props.httpContext && props.disabled));
 const selectedTarget = computed(() =>
   remote.pendingLayout === null
     ? props.modelValue.target
@@ -146,28 +143,12 @@ const packageTree = computed(() => (props.httpContext ? remote.tree : null));
 const packageFileCount = computed(() =>
   packageTree.value ? countPackageFiles(packageTree.value) : 0,
 );
-const targetDescription = computed(() =>
-  selectedTarget.value === 'codeagent'
-    ? '标准模式：三目录 + 两 JSON，直推 Agent Center'
-    : props.httpContext
-      ? 'TestAgent 模式：组件置于 .testagent/，合并当前旁路文件后推送'
-      : 'TestAgent 模式：.testagent/ 包裹，合并继承与上传文件后推送',
-);
 const targetLabel = computed(() =>
   selectedTarget.value === 'codeagent' ? 'CodeAgent' : 'TestAgent',
 );
 
 function updateState(patch: Partial<ExtensionAssemblyState>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch });
-}
-
-function selectTarget(target: ExtensionReleaseTarget): void {
-  if (targetDisabled.value) return;
-  if (props.httpContext) {
-    void remote.selectTarget(target);
-    return;
-  }
-  emit('update:modelValue', switchAssemblyTarget(props.modelValue, target, props.sources));
 }
 
 function clearInheritance(): void {
@@ -243,31 +224,6 @@ function formatSize(size: number): string {
 <template>
   <slot v-if="!enabled" />
   <section v-else class="release-assembly" role="region" aria-label="Extension 发布组装">
-    <div class="release-target-bar">
-      <strong>发布目标 <em>*</em></strong>
-      <div class="release-target-tabs" role="group" aria-label="发布目标">
-        <button
-          type="button"
-          :class="{ 'is-active': selectedTarget === 'codeagent' }"
-          :aria-pressed="selectedTarget === 'codeagent'"
-          :disabled="targetDisabled"
-          @click="selectTarget('codeagent')"
-        >
-          CodeAgent（标准）
-        </button>
-        <button
-          type="button"
-          :class="{ 'is-active is-testagent': selectedTarget === 'testagent' }"
-          :aria-pressed="selectedTarget === 'testagent'"
-          :disabled="targetDisabled"
-          @click="selectTarget('testagent')"
-        >
-          TestAgent
-        </button>
-      </div>
-      <span>{{ targetDescription }}</span>
-    </div>
-
     <p
       v-if="httpContext && remote.layoutError"
       class="archive-error release-target-error"
@@ -674,72 +630,6 @@ function formatSize(size: number): string {
   min-height: 0;
   flex-direction: column;
   gap: 12px;
-}
-
-.release-target-bar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border: 1px solid #dfe6f2;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #f8faff, #f1f5ff);
-}
-
-.release-target-bar > strong {
-  color: #344054;
-  font-size: 13px;
-}
-
-.release-target-bar em {
-  color: #dc2626;
-  font-style: normal;
-}
-
-.release-target-bar > span {
-  min-width: 0;
-  margin-left: auto;
-  color: #98a2b3;
-  font-size: 11px;
-  text-align: right;
-}
-
-.release-target-tabs {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid #d9e2f0;
-  border-radius: 7px;
-  background: #e9eef6;
-}
-
-.release-target-tabs button {
-  min-height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #52647d;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.release-target-tabs button.is-active {
-  background: #fff;
-  color: #2563eb;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
-}
-
-.release-target-tabs button.is-testagent {
-  color: #7c3aed;
-}
-
-.release-target-tabs button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .assembly-card {
@@ -1194,15 +1084,9 @@ function formatSize(size: number): string {
 }
 
 @media (max-width: 760px) {
-  .release-target-bar,
   .release-assembly__actions {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .release-target-bar > span {
-    margin-left: 0;
-    text-align: left;
   }
 
   .release-assembly__status {

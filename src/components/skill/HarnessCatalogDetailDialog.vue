@@ -894,6 +894,24 @@ onBeforeUnmount(() => {
             <span>{{ selectedVersion }}</span>
           </button>
 
+          <section
+            v-if="
+              !props.embedded &&
+              (selectedVersionRecord?.mrTitle || selectedVersionRecord?.mrDescription)
+            "
+            class="catalog-detail-mr"
+            aria-label="来源 MR"
+          >
+            <div v-if="selectedVersionRecord?.mrTitle">
+              <span>MR 标题</span>
+              <strong>{{ selectedVersionRecord.mrTitle }}</strong>
+            </div>
+            <div v-if="selectedVersionRecord?.mrDescription">
+              <span>MR 描述</span>
+              <p>{{ selectedVersionRecord.mrDescription }}</p>
+            </div>
+          </section>
+
           <div v-if="detailCapabilityExpanded" class="catalog-detail-content">
             <p v-if="detailLoading" class="catalog-detail-state">正在加载详情...</p>
             <div v-else-if="detailError" class="catalog-detail-state is-error">
@@ -1000,8 +1018,7 @@ onBeforeUnmount(() => {
               >
                 <small>风险问题数</small>
                 <div>
-                  <strong>{{ evaluation.issues.length }}</strong
-                  ><span>项</span>
+                  <strong>{{ evaluation.issues.length }}</strong><span>项</span>
                 </div>
                 <p>其中高风险 {{ evaluationHighRiskIssueCount }} 项</p>
               </article>
@@ -1011,8 +1028,7 @@ onBeforeUnmount(() => {
               >
                 <small>改进建议数</small>
                 <div>
-                  <strong>{{ evaluationImprovementCount }}</strong
-                  ><span>项</span>
+                  <strong>{{ evaluationImprovementCount }}</strong><span>项</span>
                 </div>
                 <p>接口返回的改进建议总数</p>
               </article>
@@ -1501,6 +1517,37 @@ onBeforeUnmount(() => {
 .catalog-detail-caret.is-open,
 .catalog-detail-file-caret.is-open {
   transform: rotate(90deg);
+}
+
+.catalog-detail-mr {
+  display: grid;
+  gap: 10px;
+  margin: 14px 16px 0;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8faff;
+}
+
+.catalog-detail-mr > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.catalog-detail-mr span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.catalog-detail-mr strong,
+.catalog-detail-mr p {
+  margin: 0;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .catalog-detail-content {

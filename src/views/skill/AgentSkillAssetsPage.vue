@@ -539,16 +539,35 @@ const selectedVersionDetail = computed(() => {
 const selectedVersionUploadedAt = computed(() => {
   return formatCompactDateTime(selectedVersionDetail.value?.uploadedAt);
 });
-const selectedVersionReportUrl = computed(() => {
-  const value =
-    selectedVersionDetail.value?.reportUrl?.trim() || selectedVersionDetail.value?.repoUrl?.trim();
-  if (!value) return '';
+function safeHttpUrl(value: string | null | undefined): string {
+  const normalized = value?.trim();
+  if (!normalized) return '';
   try {
-    const url = new URL(value);
+    const url = new URL(normalized);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
   } catch {
     return '';
   }
+}
+const selectedVersionReportUrl = computed(() =>
+  safeHttpUrl(selectedVersionDetail.value?.reportUrl || selectedVersionDetail.value?.repoUrl),
+);
+const selectedVersionSourceMr = computed(() => {
+  const title = selectedVersionDetail.value?.mrTitle?.trim() ?? '';
+  const description = selectedVersionDetail.value?.mrDescription?.trim() ?? '';
+  if (!title && !description) return null;
+  return { title, description };
+});
+const selectedVersionReleaseNote = computed(
+  () => selectedVersionDetail.value?.releaseNote?.trim() ?? '',
+);
+const sourceMrDescriptionExpanded = ref(false);
+const sourceMrHasLongDescription = computed(() => {
+  const description = selectedVersionSourceMr.value?.description ?? '';
+  return description.length > 180 || description.split(/\r?\n/).length > 3;
+});
+watch(selectedVersion, () => {
+  sourceMrDescriptionExpanded.value = false;
 });
 const selectedVersionPublisher = computed(
   () => firstNonBlankText([selectedAsset.value?.publisher]) || '—',
@@ -1679,17 +1698,61 @@ onBeforeUnmount(() => {
               <span class="asset-detail__uploaded-at">
                 上传时间：<strong>{{ selectedVersionUploadedAt }}</strong>
               </span>
-              <span v-if="selectedVersionReportUrl" class="asset-detail__source-repository">
-                来源仓：
+            </div>
+            <section
+              v-if="selectedVersionReportUrl || selectedVersionSourceMr"
+              class="asset-detail__provenance"
+              aria-label="来源仓与来源 MR"
+            >
+              <div v-if="selectedVersionReportUrl" class="asset-detail__repository-row">
+                <span class="asset-detail__provenance-label">来源仓</span>
                 <a
+                  class="asset-detail__source-repository"
                   :href="selectedVersionReportUrl"
                   :title="selectedVersionReportUrl"
                   target="_blank"
                   rel="noopener noreferrer"
                   >{{ selectedVersionReportUrl }}</a
                 >
-              </span>
-            </div>
+              </div>
+              <article v-if="selectedVersionSourceMr" class="asset-detail__source-mr">
+                <header class="asset-detail__source-mr-header">
+                  <span class="asset-detail__provenance-label">来源 MR</span>
+                </header>
+                <h4
+                  v-if="selectedVersionSourceMr.title"
+                  class="asset-detail__source-mr-title"
+                  :title="selectedVersionSourceMr.title"
+                >
+                  {{ selectedVersionSourceMr.title }}
+                </h4>
+                <p
+                  v-if="selectedVersionSourceMr.description"
+                  class="asset-detail__source-mr-description"
+                  :class="{ 'is-expanded': sourceMrDescriptionExpanded }"
+                  :title="selectedVersionSourceMr.description"
+                >
+                  {{ selectedVersionSourceMr.description }}
+                </p>
+                <button
+                  v-if="sourceMrHasLongDescription"
+                  type="button"
+                  class="asset-detail__source-mr-toggle"
+                  :aria-expanded="sourceMrDescriptionExpanded"
+                  @click="sourceMrDescriptionExpanded = !sourceMrDescriptionExpanded"
+                >
+                  {{ sourceMrDescriptionExpanded ? '收起' : '展开全部' }}
+                </button>
+              </article>
+            </section>
+            <section
+              v-if="selectedAsset.assetType === 'Extension' && selectedVersionReleaseNote"
+              class="asset-detail__release-note"
+              aria-label="版本变更说明"
+            >
+              <strong>版本变更说明</strong>
+              <p>{{ selectedVersionReleaseNote }}</p>
+            </section>
           </section>
 
           <div v-if="extensionHasNoVersion" class="asset-empty" role="status">
@@ -3079,15 +3142,55 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.asset-detail__source-repository {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  white-space: nowrap;
+.asset-detail__release-note {
+  margin-top: 12px;
+  padding: 14px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
 }
 
-.asset-detail__source-repository a {
-  max-width: min(420px, 35vw);
+.asset-detail__release-note strong {
+  color: #334155;
+  font-size: 13px;
+}
+
+.asset-detail__release-note p {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.asset-detail__provenance {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 14px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8faff;
+}
+
+.asset-detail__repository-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.asset-detail__provenance-label {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.asset-detail__source-repository {
+  min-width: 0;
   overflow: hidden;
   color: #356ae6;
   font-weight: 600;
@@ -3096,14 +3199,75 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.asset-detail__source-repository a:hover {
+.asset-detail__source-repository:hover {
   text-decoration: underline;
 }
 
-.asset-detail__source-repository a:focus-visible {
+.asset-detail__source-repository:focus-visible,
+.asset-detail__source-mr-toggle:focus-visible {
   border-radius: 3px;
   outline: 2px solid #8bb8ff;
   outline-offset: 2px;
+}
+
+.asset-detail__source-mr {
+  min-width: 0;
+  padding-top: 13px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.asset-detail__source-mr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 7px;
+}
+
+.asset-detail__source-mr-title {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  border-bottom: 1px solid #dbe4f0;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-detail__source-mr-description {
+  display: -webkit-box;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.asset-detail__source-mr-description.is-expanded {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+.asset-detail__source-mr-toggle {
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #356ae6;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .asset-field {
@@ -3251,7 +3415,7 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 
-  .asset-detail__source-repository a {
+  .asset-detail__source-repository {
     max-width: 100%;
   }
 

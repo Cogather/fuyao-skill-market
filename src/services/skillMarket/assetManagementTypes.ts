@@ -85,6 +85,9 @@ export type HarnessAssetVersionDetail = {
   status?: string;
   reportUrl?: string | null;
   repoUrl?: string | null;
+  mrTitle?: string | null;
+  mrDescription?: string | null;
+  releaseNote?: string | null;
 };
 
 export type HarnessAsset = {
@@ -190,6 +193,7 @@ export type PublishHarnessAssetInput = {
   asset: HarnessAsset;
   organization: HarnessAssetOrganization;
   channel?: 'beta' | 'product';
+  releaseNote?: string;
 };
 
 export interface HarnessAssetApi {

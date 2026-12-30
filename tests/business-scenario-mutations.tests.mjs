@@ -81,8 +81,9 @@ try {
     assert.doesNotMatch(html, /产品名称不符合命名规范/);
   }
   function assertRequiredPrefixCopy(html, prefix) {
-    assert.match(html, new RegExp(`以 ${prefix} 开头`));
+    assert.match(html, new RegExp(`建议以 ${prefix} 开头`));
     assert.match(html, /仅使用小写字母、数字和连字符。/);
+    assert.match(html, /catalog-prefix-warning/);
   }
   async function fixture({
     bound = false,
@@ -653,36 +654,29 @@ try {
         developerId: 'u2',
         version: null,
       };
-      await assert.rejects(
-        () =>
-          f.workspace.createCapability('Command', {
-            _id: 'invalid-command',
-            name: '/standalone-command',
-            ...common,
-          }),
-        /必须以产品名开头/,
-      );
+      await f.workspace.createCapability('Command', {
+        _id: 'standalone-command',
+        name: '/standalone-command',
+        ...common,
+      });
       for (const assetType of ['Agent', 'Skill']) {
-        await assert.rejects(
-          () =>
-            f.workspace.createCapability(assetType, {
-              _id: `invalid-${assetType.toLowerCase()}`,
-              name: `standalone-${assetType.toLowerCase()}`,
-              assetType,
-              status: 'draft',
-              ...common,
-            }),
-          /必须以产品名开头/,
-        );
+        await f.workspace.createCapability(assetType, {
+          _id: `standalone-${assetType.toLowerCase()}`,
+          name: `standalone-${assetType.toLowerCase()}`,
+          assetType,
+          status: 'draft',
+          ...common,
+        });
       }
       assert.equal(
-        f.calls.some(([op]) => op === 'create'),
-        false,
+        f.calls.filter(([op]) => op === 'create').length,
+        3,
+        'valid standalone names must be submitted without the product prefix',
       );
     });
   }
   for (const productName of ['harness-pipeline', 'Harness-Pipeline']) {
-    await test(`new child scenes require the lowercase valid product-name prefix: ${productName}`, async () => {
+    await test(`new child scenes allow valid custom codes and retain format validation: ${productName}`, async () => {
       const f = await fixture({ productName });
       const state = await mountScenarioPage(f.workspace);
       state.openScenario(f.scenario.parentId);
@@ -692,22 +686,20 @@ try {
         'harness-pipeline-',
       );
       state.scenarioForm.name = '新增下级场景';
-      for (const code of ['custom-extension', 'product-demo-extension', 'harness-pipeline-']) {
-        state.scenarioForm.code = code;
-        await state.saveScenario();
-        assert.ok(state.scenarioError.value);
-        assert.equal(
-          f.calls.some(([op]) => op === 'refresh'),
-          false,
-        );
-      }
-      state.scenarioForm.code = 'harness-pipeline-extension';
+      state.scenarioForm.code = 'harness-pipeline-';
+      await state.saveScenario();
+      assert.ok(state.scenarioError.value, 'a trailing hyphen remains an invalid code');
+      assert.equal(
+        f.calls.some(([op]) => op === 'refresh'),
+        false,
+      );
+      state.scenarioForm.code = 'custom-extension';
       await state.saveScenario();
       assert.equal(state.scenarioError.value, '');
       assert.equal(state.scenarioDialog.value, null);
       assert.equal(
         f.workspace.scenarios.find((item) => item.name === '新增下级场景').code,
-        'harness-pipeline-extension',
+        'custom-extension',
       );
     });
   }
@@ -892,7 +884,7 @@ try {
     });
     assert.equal(f.calls.filter(([op]) => op === 'rename').length, 1);
   });
-  await test('invalid extension names are rejected on every save before HTTP mutations', async () => {
+  await test('invalid extension names are rejected while a valid non-prefix code can save', async () => {
     const f = await fixture();
     for (const code of [
       '',
@@ -900,7 +892,6 @@ try {
       'Demo-name',
       'demo_name',
       'demo--name',
-      'other-name',
       'demo-' + 'x'.repeat(65),
     ]) {
       await assert.rejects(
@@ -912,6 +903,8 @@ try {
       f.calls.some(([op]) => ['refresh', 'rename', 'code', 'meta'].includes(op)),
       false,
     );
+    await f.workspace.saveWorkflow(f.workflow, { code: 'other-name', description: '目标' });
+    assert.equal(f.detail().sceneExtensionCode, 'other-name');
   });
   await test('creating Command and Skill only creates records until the workflow is saved', async () => {
     const f = await fixture();

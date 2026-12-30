@@ -42,8 +42,6 @@ function validateNameChange(
     throw new Error(`${type} 名称仅允许小写字母、数字、连字符，最长 64 字符`);
   const prefix = getAssetCatalogItemNamePrefix(asset, fallbackLevel, fallbackProduct);
   if (!prefix) return;
-  if (!name.startsWith(prefix))
-    throw new Error(`产品级 ${type} 名称需以产品名称的小写形式“${prefix}”开头`);
   if (name.length === prefix.length) throw new Error(`请在“${prefix}”后补充 ${type} 名称`);
 }
 
